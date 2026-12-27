@@ -1,0 +1,66 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isOwner(uid) {
+      return request.auth != null && request.auth.uid == uid;
+    }
+
+    function isISODate(value) {
+      return value is string && value.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
+    }
+
+    // Everything a person logs lives under users/{their uid}/... and only they can touch it.
+    match /users/{uid} {
+      allow read, write: if isOwner(uid);
+
+      match /people/{personId} {
+        allow read, delete: if isOwner(uid);
+        allow create, update: if isOwner(uid) && request.resource.data.name is string;
+      }
+
+      match /entries/{entryId} {
+        allow read, delete: if isOwner(uid);
+        allow create, update: if isOwner(uid)
+          && isISODate(request.resource.data.date)
+          && entryId == request.resource.data.personId + '_' + request.resource.data.date;
+      }
+
+      match /moments/{momentId} {
+        allow read, delete: if isOwner(uid);
+        allow create, update: if isOwner(uid)
+          && isISODate(request.resource.data.date)
+          && request.resource.data.personId is string
+          && request.resource.data.tags is list
+          && request.resource.data.tags.size() <= 30
+          && request.resource.data.get('photos', []) is list
+          && request.resource.data.get('photos', []).size() <= 20
+          && request.resource.data.get('conversation', []) is list
+          && request.resource.data.get('conversation', []).size() <= 200
+          && (request.resource.data.description.size() > 0
+              || request.resource.data.quote.size() > 0
+              || request.resource.data.get('photos', []).size() > 0
+              || request.resource.data.get('conversation', []).size() > 0);
+      }
+
+      // Full-size image bytes, one document per part; long screenshots are split into parts.
+      match /attachments/{attachmentId} {
+        allow read, delete: if isOwner(uid);
+        allow create, update: if isOwner(uid)
+          && request.resource.data.bytes is bytes
+          && request.resource.data.bytes.size() <= 1000000
+          && request.resource.data.momentId is string
+          && request.resource.data.mime in ['image/webp', 'image/jpeg']
+          && attachmentId == request.resource.data.photoId + '_' + string(request.resource.data.part);
+      }
+
+      match /tags/{tagId} {
+        allow read, delete: if isOwner(uid);
+        allow create, update: if isOwner(uid) && request.resource.data.name is string;
+      }
+    }
+
+    // Anything not matched above is denied by default.
+  }
+}

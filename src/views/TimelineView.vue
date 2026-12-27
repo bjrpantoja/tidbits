@@ -1,0 +1,242 @@
+<script setup>
+import { computed, ref } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import DayCard from '@/components/DayCard.vue'
+import MomentSheet from '@/components/MomentSheet.vue'
+import PhotoViewer from '@/components/PhotoViewer.vue'
+import { formatDay } from '@/lib/dates'
+import { useLogStore } from '@/stores/log'
+
+const CHANNEL_LABELS = { 'in-person': 'In person', chat: 'Chat' }
+
+const log = useLogStore()
+const route = useRoute()
+const router = useRouter()
+const sheet = ref(null)
+const viewer = ref(null)
+const showFilters = ref(false)
+
+// Filters live in the URL (?tag=coffee&channel=chat) so other pages can link to them.
+const filters = computed(() => ({
+  tag: route.query.tag ?? '',
+  channel: route.query.channel ?? '',
+  place: route.query.place ?? '',
+  date: route.query.date ?? '',
+}))
+const filtered = computed(() => Object.values(filters.value).some(Boolean))
+
+function setFilter(key, value) {
+  const query = { ...route.query, [key]: value || undefined }
+  router.replace({ query })
+}
+
+function clearFilters() {
+  router.replace({ query: {} })
+}
+
+function matches(moment) {
+  const f = filters.value
+  return (
+    (!f.tag || moment.tags?.includes(f.tag)) &&
+    (!f.channel || moment.channel === f.channel) &&
+    (!f.place || moment.place === f.place) &&
+    (!f.date || moment.date === f.date)
+  )
+}
+
+const days = computed(() => {
+  if (!filtered.value) return log.days
+  return log.days
+    .map((day) => ({ ...day, moments: day.moments.filter(matches) }))
+    .filter((day) => day.moments.length)
+})
+
+const matchCount = computed(() => days.value.reduce((n, day) => n + day.moments.length, 0))
+
+const tagCounts = computed(() => {
+  const counts = new Map()
+  for (const m of log.moments) for (const t of m.tags ?? []) counts.set(t, (counts.get(t) ?? 0) + 1)
+  return [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+})
+
+const activeChips = computed(() =>
+  Object.entries(filters.value)
+    .filter(([, value]) => value)
+    .map(([key, value]) => ({
+      key,
+      label:
+        key === 'tag'
+          ? `#${value}`
+          : key === 'channel'
+            ? CHANNEL_LABELS[value]
+            : key === 'date'
+              ? formatDay(value)
+              : value,
+    })),
+)
+</script>
+
+<template>
+  <main class="page">
+    <div class="page-header">
+      <h1 class="page-title">Timeline</h1>
+      <button
+        type="button"
+        class="btn small"
+        :class="{ active: showFilters }"
+        :aria-expanded="showFilters"
+        @click="showFilters = !showFilters"
+      >
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M7 12h10M10 18h4" /></svg>
+        {{ showFilters ? 'Hide filters' : 'Filter' }}
+      </button>
+    </div>
+
+    <div v-if="activeChips.length" class="chips active-filters">
+      <button
+        v-for="chip in activeChips"
+        :key="chip.key"
+        type="button"
+        class="chip"
+        aria-pressed="true"
+        :aria-label="`Remove filter ${chip.label}`"
+        @click="setFilter(chip.key, '')"
+      >
+        {{ chip.label }} ×
+      </button>
+    </div>
+
+    <div v-if="showFilters" class="filters card">
+      <label>
+        <span class="field-label">Tag</span>
+        <select :value="filters.tag" @change="setFilter('tag', $event.target.value)">
+          <option value="">Any</option>
+          <option v-for="[tag, count] in tagCounts" :key="tag" :value="tag">
+            {{ tag }} ({{ count }})
+          </option>
+        </select>
+      </label>
+      <label>
+        <span class="field-label">How</span>
+        <select :value="filters.channel" @change="setFilter('channel', $event.target.value)">
+          <option value="">Any</option>
+          <option v-for="(label, value) in CHANNEL_LABELS" :key="value" :value="value">
+            {{ label }}
+          </option>
+        </select>
+      </label>
+      <label>
+        <span class="field-label">Where</span>
+        <select :value="filters.place" @change="setFilter('place', $event.target.value)">
+          <option value="">Any</option>
+          <option v-for="place in log.places" :key="place" :value="place">{{ place }}</option>
+        </select>
+      </label>
+    </div>
+
+    <p v-if="filtered" class="muted summary">
+      {{ matchCount }} {{ matchCount === 1 ? 'moment' : 'moments' }}
+      <button type="button" class="btn link small" @click="clearFilters">Clear filters</button>
+    </p>
+
+    <p v-if="log.loading" class="muted empty">Loading…</p>
+    <div v-else-if="!days.length" class="empty">
+      <template v-if="filtered">
+        <p>Nothing matches these filters.</p>
+      </template>
+      <template v-else>
+        <p>No moments yet.</p>
+        <p class="muted">Tap + to log the first one.</p>
+      </template>
+    </div>
+    <DayCard
+      v-for="(day, i) in days"
+      :key="`${day.date}-${filtered}`"
+      :day="day"
+      :initially-open="filtered || i < 3"
+      @edit="sheet.open($event)"
+      @view-photo="viewer.open($event)"
+    />
+
+    <button type="button" class="fab" aria-label="Add moment" @click="sheet.open()">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+    </button>
+    <MomentSheet ref="sheet" />
+    <PhotoViewer ref="viewer" />
+  </main>
+</template>
+
+<style scoped>
+.page-header .btn svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+.page-header .btn.active {
+  border-color: var(--accent);
+  color: var(--accent-text);
+}
+.active-filters {
+  margin-bottom: 12px;
+}
+.filters {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px 12px;
+  margin-bottom: 16px;
+}
+.filters .field-label {
+  margin-bottom: 6px;
+}
+.summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0 0 8px;
+  font-size: 0.875rem;
+}
+.empty {
+  margin-top: 72px;
+  text-align: center;
+}
+.empty p {
+  margin: 4px 0;
+}
+.empty p:first-child {
+  font-size: 1.1rem;
+  font-weight: 600;
+}
+.fab {
+  position: fixed;
+  right: max(20px, calc(50% - 300px));
+  bottom: calc(var(--nav-height) + 18px + env(safe-area-inset-bottom));
+  display: grid;
+  place-items: center;
+  width: 58px;
+  height: 58px;
+  border: none;
+  border-radius: 20px;
+  background: var(--accent);
+  color: var(--on-accent);
+  box-shadow:
+    0 2px 4px rgb(0 0 0 / 0.12),
+    0 10px 24px color-mix(in srgb, var(--accent) 40%, transparent);
+  cursor: pointer;
+  transition: transform 0.1s;
+}
+.fab:active {
+  transform: scale(0.95);
+}
+.fab svg {
+  width: 26px;
+  height: 26px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.4;
+  stroke-linecap: round;
+}
+</style>

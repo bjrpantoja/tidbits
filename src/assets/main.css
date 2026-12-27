@@ -1,0 +1,334 @@
+/* Self-hosted so the fonts are precached with the app and keep working offline. */
+@import '@fontsource-variable/fraunces/full.css';
+@import '@fontsource-variable/fraunces/full-italic.css';
+
+:root {
+  --nav-height: 64px;
+
+  /* Type */
+  /* One typeface everywhere; hierarchy comes from size and weight. Fraunces's optical sizing
+     adjusts the letterforms for small text automatically. */
+  --font-body: 'Fraunces Variable', Georgia, 'Times New Roman', serif;
+  /* A calm, lightly softened cut for reading; the wordmark goes fully soft. */
+  --font-axes: 'SOFT' 50, 'WONK' 0;
+
+  /* Shared sizes so text fields, selects, buttons and chips line up row to row. */
+  --control-h: 44px;
+  --control-h-sm: 34px;
+  --control-px: 14px;
+  --radius: 12px;
+  --radius-lg: 18px;
+  --gap: 16px;
+
+  /* Warm paper and ink, with a terracotta accent. */
+  --bg: #f6f1e9;
+  --surface: #fffcf7;
+  --text: #2b2520;
+  --muted: #847a6f;
+  --border: #e5dccf;
+  --chip: #efe7da;
+  --accent: #b85a35;
+  --accent-text: #9c4524;
+  --accent-soft: #f5e1d5;
+  --on-accent: #ffffff;
+  --ok: #4f8f5f;
+  --warning: #c98a1c;
+  --danger: #b83a2e;
+  --danger-bg: #f8e4e0;
+  --shadow: 0 1px 2px rgb(60 40 20 / 0.06), 0 6px 20px rgb(60 40 20 / 0.06);
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #17151a;
+    --surface: #211e24;
+    --text: #f1ebe3;
+    --muted: #a39a92;
+    --border: #35303a;
+    --chip: #2b272f;
+    --accent: #e8885d;
+    --accent-text: #f0a27c;
+    --accent-soft: #3b2a24;
+    --on-accent: #1b1512;
+    --ok: #6cc187;
+    --warning: #e6b155;
+    --danger: #f07a6c;
+    --danger-bg: #3a1f1c;
+    --shadow: 0 1px 2px rgb(0 0 0 / 0.3), 0 6px 20px rgb(0 0 0 / 0.25);
+    color-scheme: dark;
+  }
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+/* Keep the hidden attribute winning over the display rules below. */
+[hidden] {
+  display: none !important;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-body);
+  font-variation-settings: var(--font-axes);
+  font-size: 16px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* The "Tidbits" name, in the softer italic. */
+.wordmark {
+  font-variation-settings: 'SOFT' 100;
+  font-style: italic;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+
+/* Buttons don't inherit the page font by default. */
+button {
+  font-family: inherit;
+}
+
+h1,
+h2,
+h3 {
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  line-height: 1.25;
+}
+h1 {
+  font-weight: 650;
+  letter-spacing: -0.015em;
+}
+
+/* Form controls */
+input,
+textarea,
+select {
+  display: block;
+  width: 100%;
+  min-height: var(--control-h);
+  margin: 0;
+  padding: 10px var(--control-px);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  line-height: 1.4;
+  transition:
+    border-color 0.15s,
+    box-shadow 0.15s;
+}
+textarea {
+  resize: vertical;
+}
+input::placeholder,
+textarea::placeholder {
+  color: var(--muted);
+  opacity: 0.8;
+}
+input:focus,
+textarea:focus,
+select:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent);
+}
+input[type='checkbox'] {
+  display: inline-block;
+  width: 18px;
+  min-height: 0;
+  height: 18px;
+  padding: 0;
+  accent-color: var(--accent);
+}
+input[type='date'] {
+  appearance: none;
+}
+select {
+  appearance: none;
+  padding-right: 36px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23847a6f' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 12px center;
+  background-size: 16px;
+  cursor: pointer;
+}
+
+/* A small uppercase label above a field or group; used by <legend> and .field-label. */
+.field-label,
+legend {
+  display: block;
+  margin: 0 0 8px;
+  padding: 0;
+  color: var(--muted);
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: none;
+}
+
+code {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--chip);
+  font-size: 0.9em;
+}
+
+.muted {
+  color: var(--muted);
+}
+
+/* Buttons */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: var(--control-h);
+  padding: 0 18px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-weight: 600;
+  line-height: 1;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background 0.15s,
+    border-color 0.15s,
+    transform 0.1s;
+}
+.btn:active:not(:disabled) {
+  transform: scale(0.98);
+}
+.btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.btn.primary {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.btn.danger {
+  border-color: transparent;
+  background: var(--danger-bg);
+  color: var(--danger);
+}
+.btn.small {
+  min-height: var(--control-h-sm);
+  padding: 0 14px;
+  border-radius: 10px;
+  font-size: 0.875rem;
+}
+.btn.link,
+.btn.link.small {
+  min-height: var(--control-h-sm);
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--accent-text);
+}
+.btn.block {
+  width: 100%;
+}
+
+/* Chips */
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.chip,
+.chip-input {
+  display: inline-flex;
+  align-items: center;
+  height: var(--control-h-sm);
+  min-height: 0;
+  padding: 0 14px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  font: inherit;
+  font-size: 0.875rem;
+  line-height: 1;
+}
+.chip {
+  background: var(--chip);
+  color: var(--text);
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background 0.15s,
+    color 0.15s;
+}
+.chip[aria-pressed='true'] {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.chip.ghost {
+  border-color: var(--border);
+  border-style: dashed;
+  background: none;
+  color: var(--muted);
+}
+.chip-input {
+  width: 9.5em;
+  border-color: var(--border);
+}
+
+/* Cards */
+.card {
+  padding: 18px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+.card > :first-child {
+  margin-top: 0;
+}
+.card > :last-child {
+  margin-bottom: 0;
+}
+
+/* Page container shared by the signed-in views; leaves room for the bottom tab bar. */
+.page {
+  max-width: 640px;
+  margin: 0 auto;
+  padding: 0 20px calc(var(--nav-height) + 40px + env(safe-area-inset-bottom));
+}
+/* Title row at the top of every page: title on the left, optional actions on the right. */
+.page-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: var(--control-h);
+  margin: 24px 0 16px;
+}
+.page-title {
+  margin: 0;
+  font-size: 1.75rem;
+}
+.page-header > .page-title:only-child {
+  flex: 1;
+}
