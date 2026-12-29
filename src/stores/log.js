@@ -4,6 +4,7 @@ import {
   Bytes,
   Timestamp,
   collection,
+  deleteDoc,
   deleteField,
   doc,
   getDoc,
@@ -13,15 +14,23 @@ import {
   query,
   serverTimestamp,
   setDoc,
+  updateDoc,
   writeBatch,
 } from 'firebase/firestore'
 import { db } from '@/firebase'
+import { BACKUP_VERSION, fromBase64, planRestore, toBase64, toPlain } from '@/lib/backup'
+import { suggestPlaces, suggestTags } from '@/lib/suggest'
 import { useAuthStore } from '@/stores/auth'
 
 // The people collection exists from day one but is hidden in the UI; the app logs for one person.
 const DEFAULT_PERSON_ID = 'default'
 
 const DEFAULT_PLACES = ['Coffee shop', 'Office', 'School', 'Park']
+
+// How long Undo is offered after deleting a moment. Its photos are only erased a little later, so
+// a last-second Undo still finds them.
+const UNDO_MS = 6_000
+const ERASE_AFTER_MS = 8_000
 
 // Tag names become document IDs, which can't contain "/".
 export function tagId(name) {
@@ -31,25 +40,6 @@ export function tagId(name) {
       .replace(/[^\p{L}\p{N}]+/gu, '-')
       .replace(/^-|-$/g, '') || 'tag'
   )
-}
-
-// Firestore Timestamps and Dates become ISO strings so the export is plain JSON.
-function toPlain(value) {
-  if (value instanceof Timestamp) return value.toDate().toISOString()
-  if (value instanceof Date) return value.toISOString()
-  if (Array.isArray(value)) return value.map(toPlain)
-  if (value && typeof value === 'object') {
-    return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, toPlain(v)]))
-  }
-  return value
-}
-
-function toBase64(bytes) {
-  let binary = ''
-  for (let i = 0; i < bytes.length; i += 0x8000) {
-    binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
-  }
-  return btoa(binary)
 }
 
 function momentKey(date, moment) {
@@ -69,10 +59,20 @@ export const useLogStore = defineStore('log', () => {
   const moments = shallowRef([])
   const entries = shallowRef({})
   const tags = shallowRef([])
+  // Only the tags that were given a color: name → color.
+  const tagColors = shallowRef({})
   const loading = ref(true)
   const hasPendingWrites = ref(false)
   const error = ref('')
+  // Whether the moments and reflections shown are known to match the server.
+  const momentsCurrent = ref(false)
+  const entriesCurrent = ref(false)
+  const upToDate = computed(() => momentsCurrent.value && entriesCurrent.value)
+  // The moment that can still be brought back, just after it was deleted.
+  const deleted = shallowRef(null)
 
+  let undoTimer = null
+  let eraseTimer = null
   let unsubscribers = []
 
   function col(name) {
@@ -91,8 +91,25 @@ export const useLogStore = defineStore('log', () => {
     promise.catch(onError)
   }
 
+  // Collects any number of writes into batches, since Firestore allows 500 per batch.
+  function batchWriter() {
+    let batch = writeBatch(db)
+    let ops = 0
+    function commit() {
+      if (ops) commitInBackground(batch.commit())
+      batch = writeBatch(db)
+      ops = 0
+    }
+    function write(apply) {
+      apply(batch)
+      if (++ops >= 450) commit()
+    }
+    return { write, commit }
+  }
+
   function start() {
     loading.value = true
+    erasePhotos()
 
     unsubscribers.push(
       onSnapshot(
@@ -131,6 +148,7 @@ export const useLogStore = defineStore('log', () => {
             }
           })
           hasPendingWrites.value = snap.metadata.hasPendingWrites
+          momentsCurrent.value = !snap.metadata.fromCache
           loading.value = false
         },
         onError,
@@ -138,8 +156,10 @@ export const useLogStore = defineStore('log', () => {
 
       onSnapshot(
         col('entries'),
+        { includeMetadataChanges: true },
         (snap) => {
           entries.value = Object.fromEntries(snap.docs.map((d) => [d.id, d.data()]))
+          entriesCurrent.value = !snap.metadata.fromCache
         },
         onError,
       ),
@@ -147,7 +167,11 @@ export const useLogStore = defineStore('log', () => {
       onSnapshot(
         query(col('tags'), orderBy('name')),
         (snap) => {
-          tags.value = snap.docs.map((d) => d.data().name)
+          const list = snap.docs.map((d) => d.data())
+          tags.value = list.map((tag) => tag.name)
+          tagColors.value = Object.fromEntries(
+            list.filter((tag) => tag.color).map((tag) => [tag.name, tag.color]),
+          )
         },
         onError,
       ),
@@ -161,7 +185,13 @@ export const useLogStore = defineStore('log', () => {
     moments.value = []
     entries.value = {}
     tags.value = []
+    tagColors.value = {}
     hasPendingWrites.value = false
+    momentsCurrent.value = false
+    entriesCurrent.value = false
+    clearTimeout(undoTimer)
+    clearTimeout(eraseTimer)
+    deleted.value = null
   }
 
   watch(
@@ -204,6 +234,19 @@ export const useLogStore = defineStore('log', () => {
   const places = computed(() =>
     uniqueSorted([...DEFAULT_PLACES, ...moments.value.map((m) => m.place)]),
   )
+
+  // For the moment sheet: the likely ones first.
+  const suggestedPlaces = computed(() => suggestPlaces(moments.value, places.value))
+  const suggestedTags = computed(() => suggestTags(moments.value, tags.value))
+
+  // Every tag with how many moments use it, most used first. Includes tags nothing uses any more.
+  const tagCounts = computed(() => {
+    const counts = new Map(tags.value.map((name) => [name, 0]))
+    for (const m of moments.value) for (const t of m.tags) counts.set(t, (counts.get(t) ?? 0) + 1)
+    return [...counts]
+      .map(([name, count]) => ({ name, count }))
+      .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name))
+  })
 
   function cleanForm(form) {
     return {
@@ -301,14 +344,123 @@ export const useLogStore = defineStore('log', () => {
     commitInBackground(batch.commit())
   }
 
-  function deleteMoment(id) {
-    const batch = writeBatch(db)
-    const moment = moments.value.find((m) => m.id === id)
-    for (const photo of moment?.photos ?? []) {
-      for (let part = 0; part < photo.parts; part++) batch.delete(attachmentRef(photo.id, part))
+  // Photos of deleted moments wait here until Undo has passed. The list is on the device, so they
+  // are still erased if the app closes first.
+  function eraseKey() {
+    return `tidbits-erase:${auth.user.uid}`
+  }
+
+  function readEraseList() {
+    try {
+      return JSON.parse(localStorage.getItem(eraseKey())) ?? []
+    } catch {
+      return []
     }
-    batch.delete(doc(col('moments'), id))
-    commitInBackground(batch.commit())
+  }
+
+  function writeEraseList(list) {
+    if (list.length) localStorage.setItem(eraseKey(), JSON.stringify(list))
+    else localStorage.removeItem(eraseKey())
+  }
+
+  // Erases the photos that are due and comes back for the rest.
+  function erasePhotos() {
+    clearTimeout(eraseTimer)
+    if (!auth.user) return
+    const list = readEraseList()
+    const waiting = list.filter((photo) => photo.due > Date.now())
+    const { write, commit } = batchWriter()
+    for (const { id, parts } of list.filter((photo) => !waiting.includes(photo))) {
+      for (let part = 0; part < parts; part++) write((b) => b.delete(attachmentRef(id, part)))
+    }
+    commit()
+    writeEraseList(waiting)
+    if (waiting.length) {
+      const next = Math.min(...waiting.map((photo) => photo.due))
+      eraseTimer = setTimeout(erasePhotos, next - Date.now() + 50)
+    }
+  }
+
+  function keepPhotos(photos) {
+    const ids = new Set(photos.map((photo) => photo.id))
+    writeEraseList(readEraseList().filter((photo) => !ids.has(photo.id)))
+  }
+
+  function deleteMoment(id) {
+    const moment = moments.value.find((m) => m.id === id)
+    if (!moment) return
+    const due = Date.now() + ERASE_AFTER_MS
+    const photos = (moment.photos ?? []).map(({ id, parts }) => ({ id, parts, due }))
+    writeEraseList([...readEraseList(), ...photos])
+    commitInBackground(deleteDoc(doc(col('moments'), id)))
+    erasePhotos()
+
+    clearTimeout(undoTimer)
+    deleted.value = moment
+    undoTimer = setTimeout(() => (deleted.value = null), UNDO_MS)
+  }
+
+  function undoDelete() {
+    const moment = deleted.value
+    if (!moment) return
+    clearTimeout(undoTimer)
+    deleted.value = null
+    keepPhotos(moment.photos ?? [])
+    const { id, pending: _pending, context: _context, ...fields } = moment
+    commitInBackground(
+      setDoc(doc(col('moments'), id), {
+        ...fields,
+        // Empty when the moment was deleted before it ever reached the server.
+        createdAt: fields.createdAt ?? serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      }),
+    )
+  }
+
+  // Renames a tag on every moment that has it, or removes it when there's no new name. Renaming to
+  // a tag that already exists merges the two.
+  function replaceTag(from, to = '') {
+    const { write, commit } = batchWriter()
+    // Before adding the new name: "long walk" and "long-walk" share a document ID.
+    if (tags.value.includes(from)) write((b) => b.delete(doc(col('tags'), tagId(from))))
+    if (to) {
+      const tag = { name: to }
+      const color = tagColors.value[to] ?? tagColors.value[from]
+      if (color) tag.color = color
+      write((b) => b.set(doc(col('tags'), tagId(to)), tag))
+    }
+    for (const moment of moments.value) {
+      if (!moment.tags.includes(from)) continue
+      const renamed = moment.tags.map((t) => (t === from ? to : t)).filter(Boolean)
+      write((b) =>
+        b.update(doc(col('moments'), moment.id), {
+          tags: [...new Set(renamed)],
+          context: deleteField(),
+          updatedAt: serverTimestamp(),
+        }),
+      )
+    }
+    commit()
+  }
+
+  // An empty color takes it away.
+  function setTagColor(name, color) {
+    commitInBackground(
+      setDoc(
+        doc(col('tags'), tagId(name)),
+        { name, color: color || deleteField() },
+        { merge: true },
+      ),
+    )
+  }
+
+  function toggleFavorite(moment) {
+    commitInBackground(
+      updateDoc(doc(col('moments'), moment.id), {
+        favorite: !moment.favorite,
+        updatedAt: serverTimestamp(),
+      }),
+    )
   }
 
   // Loads a photo's full-size parts (from the offline cache when there's no connection) and
@@ -344,12 +496,13 @@ export const useLogStore = defineStore('log', () => {
   async function exportData({ includePhotos = false } = {}) {
     const data = {
       app: 'tidbits',
-      version: 1,
+      version: BACKUP_VERSION,
       exportedAt: new Date(),
       account: auth.user.email,
       people: people.value,
       entries: Object.entries(entries.value).map(([id, entry]) => ({ id, ...entry })),
       tags: tags.value,
+      tagColors: tagColors.value,
       moments: moments.value.map(({ pending: _pending, ...moment }) => moment),
     }
     if (includePhotos) {
@@ -362,24 +515,99 @@ export const useLogStore = defineStore('log', () => {
     return toPlain(data)
   }
 
+  // What restoring this backup would change right now. See planRestore.
+  function previewRestore(backup) {
+    return planRestore(
+      backup,
+      { moments: moments.value, entries: entries.value, tags: tags.value },
+      entryId,
+    )
+  }
+
+  // Writes a backup read by readBackup. Only call this while upToDate: against a half-loaded
+  // journal, newer edits would look missing and be overwritten.
+  async function restoreBackup(backup) {
+    const plan = previewRestore(backup)
+    const restored = [...plan.add, ...plan.update]
+    const images = new Map()
+    for (const a of backup.attachments) {
+      if (!images.has(a.photoId)) images.set(a.photoId, [])
+      images.get(a.photoId).push(a)
+    }
+
+    // Moments that are already here may still lack their full-size photos, for example after
+    // restoring a backup made without them.
+    const maybeMissing = plan.keep.flatMap((m) => m.photos ?? []).filter((p) => images.has(p.id))
+    const missing = await Promise.all(
+      maybeMissing.map(async (photo) => {
+        const snap = await getDoc(attachmentRef(photo.id, 0)).catch(() => null)
+        return snap && !snap.exists() ? photo : null
+      }),
+    )
+
+    const photos = [...restored.flatMap((m) => m.photos), ...missing.filter(Boolean)]
+    keepPhotos(photos)
+    for (const photo of photos) {
+      for (const { id, base64, momentId, photoId, part, parts, mime } of images.get(photo.id) ??
+        []) {
+        commitInBackground(
+          setDoc(doc(col('attachments'), id), {
+            momentId,
+            photoId,
+            part,
+            parts: parts ?? photo.parts,
+            mime,
+            bytes: Bytes.fromUint8Array(fromBase64(base64)),
+            createdAt: serverTimestamp(),
+          }),
+        )
+      }
+    }
+
+    const { write, commit } = batchWriter()
+    const live = new Map(moments.value.map((m) => [m.id, m]))
+    const dates = new Set()
+    for (const { id, ...fields } of restored) {
+      const kept = new Set(fields.photos.map((p) => p.id))
+      for (const photo of live.get(id)?.photos ?? []) {
+        if (kept.has(photo.id)) continue
+        for (let part = 0; part < photo.parts; part++) {
+          write((b) => b.delete(attachmentRef(photo.id, part)))
+        }
+      }
+      dates.add(fields.date)
+      write((b) =>
+        b.set(doc(col('moments'), id), {
+          ...fields,
+          personId: personId.value,
+          entryId: entryId(fields.date),
+        }),
+      )
+    }
+
+    const reflections = new Map(plan.reflections.map((r) => [r.date, r.reflection]))
+    for (const date of new Set([...dates, ...reflections.keys()])) {
+      const entry = { personId: personId.value, date, updatedAt: serverTimestamp() }
+      if (reflections.has(date)) entry.reflection = reflections.get(date)
+      write((b) => b.set(doc(col('entries'), entryId(date)), entry, { merge: true }))
+    }
+    for (const name of plan.tags) {
+      const tag = { name }
+      // Only for tags being added; one that's already here keeps the look it has now.
+      if (backup.tagColors[name]) tag.color = backup.tagColors[name]
+      write((b) => b.set(doc(col('tags'), tagId(name)), tag, { merge: true }))
+    }
+    commit()
+    return { added: plan.add.length, updated: plan.update.length, reflections: reflections.size }
+  }
+
   // Writes parsed Gmail-draft days. Moments already in the log (same date and text) are skipped,
   // so importing the same draft twice is safe; existing reflections are never overwritten.
   function importDays(days) {
     const existing = new Set(moments.value.map((m) => momentKey(m.date, m)))
     const newTags = new Set()
     const result = { added: 0, duplicates: 0, reflections: 0 }
-    let batch = writeBatch(db)
-    let ops = 0
-
-    // Firestore allows 500 writes per batch.
-    function write(apply) {
-      apply(batch)
-      if (++ops >= 450) {
-        commitInBackground(batch.commit())
-        batch = writeBatch(db)
-        ops = 0
-      }
-    }
+    const { write, commit } = batchWriter()
 
     for (const day of days) {
       const id = entryId(day.date)
@@ -426,24 +654,36 @@ export const useLogStore = defineStore('log', () => {
     newTags.forEach((name) =>
       write((b) => b.set(doc(col('tags'), tagId(name)), { name }, { merge: true })),
     )
-    if (ops) commitInBackground(batch.commit())
+    commit()
     return result
   }
 
   return {
     moments,
     tags,
+    tagCounts,
+    tagColors,
     days,
     places,
+    suggestedPlaces,
+    suggestedTags,
     loading,
     hasPendingWrites,
+    upToDate,
     error,
+    deleted,
     newPhotoId,
     saveMoment,
     deleteMoment,
+    undoDelete,
+    replaceTag,
+    setTagColor,
+    toggleFavorite,
     loadPhoto,
     saveReflection,
     exportData,
+    previewRestore,
+    restoreBackup,
     importDays,
   }
 })

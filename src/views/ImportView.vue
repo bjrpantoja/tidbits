@@ -1,16 +1,27 @@
 <script setup>
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { formatDay } from '@/lib/dates'
 import { parseGmailLog } from '@/lib/gmailImport'
+import { useDrafts } from '@/stores/drafts'
 import { useLogStore } from '@/stores/log'
 
 const PREVIEW_DAYS = 10
 
 const log = useLogStore()
-const text = ref('')
-const newestYear = ref(new Date().getFullYear())
+const drafts = useDrafts()
+const draft = drafts.read('import')
+const text = ref(draft?.text ?? '')
+const newestYear = ref(draft?.newestYear ?? new Date().getFullYear())
 const showAll = ref(false)
 const result = ref(null)
+
+watch([text, newestYear], () => {
+  if (text.value.trim()) {
+    drafts.write('import', { text: text.value, newestYear: newestYear.value })
+  } else {
+    drafts.clear('import')
+  }
+})
 
 const parsed = computed(() =>
   text.value.trim()
@@ -37,18 +48,14 @@ const shownDays = computed(() =>
 )
 
 function details(moment) {
-  return [
-    moment.timeOfDay,
-    moment.channel === 'chat' ? 'Chat' : '',
-    moment.place,
-    ...moment.tags.map((t) => `#${t}`),
-  ].filter(Boolean)
+  return [moment.timeOfDay, moment.channel === 'chat' ? 'Chat' : '', moment.place].filter(Boolean)
 }
 
 function runImport() {
   const { moments, days } = totals.value
   if (!confirm(`Import ${moments} moments across ${days} days?`)) return
   result.value = log.importDays(structuredClone(parsed.value.days))
+  drafts.clear('import')
 }
 </script>
 
@@ -131,7 +138,12 @@ function runImport() {
             <li v-for="(m, i) in day.moments" :key="i">
               <span v-if="m.description">{{ m.description }}</span>
               <em v-if="m.quote" class="quote">“{{ m.quote }}”</em>
-              <span v-if="details(m).length" class="details">{{ details(m).join(' · ') }}</span>
+              <span v-if="details(m).length || m.tags.length" class="details">
+                {{ details(m).join(' · ') }}
+                <template v-for="t in m.tags" :key="t">
+                  {{ ' ' }}<span class="tag" :data-tag-color="log.tagColors[t]">#{{ t }}</span>
+                </template>
+              </span>
             </li>
           </ul>
           <p v-if="day.reflection" class="reflection">{{ day.reflection }}</p>

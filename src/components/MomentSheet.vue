@@ -1,15 +1,20 @@
 <script>
 // The app lock unmounts everything, so a sheet that's open when the app locks parks its unsaved
-// state here (in memory only) and reopens with it after unlocking.
+// state here, photos included, and reopens with it after unlocking. The words are also kept as a
+// draft on the device, for when the app closes altogether.
 let parked = null
+let nextLineKey = 0
 </script>
 
 <script setup>
-import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import ChipPicker from '@/components/ChipPicker.vue'
 import TagInput from '@/components/TagInput.vue'
 import { TIMES_OF_DAY, guessTimeOfDay, toISODate } from '@/lib/dates'
 import { prepareImage } from '@/lib/images'
+import { MAX_LINES, MAX_PHOTOS, MAX_TAGS } from '@/lib/limits'
+import { useAuthStore } from '@/stores/auth'
+import { useDrafts } from '@/stores/drafts'
 import { useLogStore } from '@/stores/log'
 
 const CHANNELS = [
@@ -19,13 +24,20 @@ const CHANNELS = [
 const SPEAKERS = { me: 'Me', them: 'Them' }
 
 const log = useLogStore()
+const auth = useAuthStore()
+const drafts = useDrafts()
+const session = auth.session
+// Left over from before a sign-out: it may be someone else's.
+if (parked?.session !== session) parked = null
+
 const dialog = ref(null)
 const descriptionInput = ref(null)
 const editingId = ref(null)
 const fileInput = ref(null)
 // "What happened" is written either as a note or as conversation lines.
 const style = ref('note')
-let nextLineKey = 0
+// How, When, Where and Tags stay folded into one line until they're needed.
+const showDetails = ref(false)
 
 // Image bytes for photos added in this session, kept out of reactive state (photoId → parts).
 let newPhotoParts = new Map()
@@ -58,9 +70,23 @@ const hasConversation = computed(() => form.conversation.some((line) => line.tex
 const canSave = computed(
   () =>
     !preparing.value &&
+    form.tags.length <= MAX_TAGS &&
     ((style.value === 'note' ? form.description.trim() : hasConversation.value) ||
       form.quote.trim() ||
       form.photos.length),
+)
+
+const linesFull = computed(() => form.conversation.length >= MAX_LINES)
+const photosLeft = computed(() => MAX_PHOTOS - form.photos.length - preparing.value)
+
+const details = computed(() =>
+  [
+    CHANNELS.find((c) => c.value === form.channel)?.label,
+    TIMES_OF_DAY.find((t) => t.value === form.timeOfDay)?.label,
+    form.place,
+  ]
+    .filter(Boolean)
+    .join(' · '),
 )
 
 function newLine(from) {
@@ -69,6 +95,8 @@ function newLine(from) {
 
 // open() for a new moment (date and time of day auto-filled); open(moment) to edit one.
 async function open(moment = null) {
+  // Already showing a draft that came back: don't replace it.
+  if (dialog.value.open) return
   editingId.value = moment?.id ?? null
   newPhotoParts = new Map()
   originalPhotos = moment?.photos ?? []
@@ -82,15 +110,46 @@ async function open(moment = null) {
     form.conversation = form.conversation.map((line) => ({ ...line, key: nextLineKey++ }))
   }
   style.value = form.conversation.length ? 'conversation' : 'note'
+  showDetails.value = !!moment
   openedAs = snapshot()
   dialog.value.showModal()
   await nextTick()
   focusWhatHappened()
 }
 
+// Keep the words on the device while there's something to lose. New photos are too big for that.
+watch(snapshot, (now) => {
+  if (!dialog.value?.open) return
+  if (now === openedAs) return drafts.clear('moment')
+  drafts.write('moment', {
+    form: { ...form, photos: form.photos.filter((p) => !newPhotoParts.has(p.id)) },
+    style: style.value,
+    editingId: editingId.value,
+    originalPhotos,
+    lostPhotos: newPhotoParts.size > 0,
+  })
+})
+
+function openDraft(draft) {
+  Object.assign(form, blankForm(), draft.form)
+  form.conversation = form.conversation.map((line) => ({ ...line, key: nextLineKey++ }))
+  style.value = draft.style
+  editingId.value = draft.editingId
+  originalPhotos = draft.originalPhotos
+  if (draft.lostPhotos) {
+    photoError.value = 'Tidbits closed before this was saved. Add your new photos again.'
+  }
+  showDetails.value = !!(draft.editingId || form.place || form.tags.length)
+  // Matches nothing, so closing always asks first.
+  openedAs = ''
+  dialog.value.showModal()
+}
+
 onBeforeUnmount(() => {
-  if (!dialog.value.open) return
+  if (!dialog.value.open || auth.session !== session) return
   parked = {
+    session,
+    showDetails: showDetails.value,
     form,
     style: style.value,
     editingId: editingId.value,
@@ -101,9 +160,14 @@ onBeforeUnmount(() => {
 })
 
 onMounted(() => {
-  if (!parked) return
+  if (!parked) {
+    const draft = drafts.read('moment')
+    if (draft) openDraft(draft)
+    return
+  }
   ;({ newPhotoParts, originalPhotos, openedAs } = parked)
   style.value = parked.style
+  showDetails.value = parked.showDetails
   editingId.value = parked.editingId
   parked = null
   dialog.value.showModal()
@@ -137,6 +201,7 @@ function toggleSpeaker(line) {
 
 // Enter starts the next line, said by the other person.
 async function addLine(index) {
+  if (linesFull.value) return
   const from = form.conversation[index]?.from === 'me' ? 'them' : 'me'
   form.conversation.splice(index + 1, 0, newLine(from))
   await nextTick()
@@ -154,12 +219,17 @@ async function removeLine(index, e) {
 
 function close() {
   dialog.value.close()
+  drafts.clear('moment')
 }
 
 async function addPhotos(e) {
-  const files = [...e.target.files]
+  const picked = [...e.target.files]
+  const files = picked.slice(0, Math.max(photosLeft.value, 0))
   e.target.value = ''
-  photoError.value = ''
+  photoError.value =
+    files.length < picked.length
+      ? `A moment can hold ${MAX_PHOTOS} photos, so ${picked.length - files.length} weren’t added.`
+      : ''
   preparing.value += files.length
   for (const file of files) {
     try {
@@ -187,7 +257,9 @@ function save() {
   const kept = new Set(form.photos.map((p) => p.id))
   const fields =
     style.value === 'note' ? { ...form, conversation: [] } : { ...form, description: '' }
-  log.saveMoment(fields, editingId.value, {
+  // A draft may be for a moment that was deleted meanwhile; then it's saved as a new one.
+  const exists = log.moments.some((m) => m.id === editingId.value)
+  log.saveMoment(fields, exists ? editingId.value : null, {
     newPhotoParts,
     removedPhotos: originalPhotos.filter((p) => !kept.has(p.id)),
   })
@@ -195,10 +267,8 @@ function save() {
 }
 
 function remove() {
-  if (confirm('Delete this moment?')) {
-    log.deleteMoment(editingId.value)
-    close()
-  }
+  log.deleteMoment(editingId.value)
+  close()
 }
 
 // Tapping the dimmed backdrop or pressing Esc closes the sheet, but asks first if that would
@@ -249,7 +319,8 @@ defineExpose({ open })
           id="moment-description"
           ref="descriptionInput"
           v-model="form.description"
-          rows="2"
+          rows="3"
+          autofocus
           placeholder="Coffee after class, the long way home…"
           enterkeyhint="done"
           @keydown.enter.exact.prevent="save"
@@ -276,36 +347,80 @@ defineExpose({ open })
             </li>
           </ol>
           <button
+            v-if="!linesFull"
             type="button"
             class="btn link small add-line"
             @click="addLine(form.conversation.length - 1)"
           >
             + Line
           </button>
-          <p class="hint muted">Tap Me / Them to switch who said it. Enter adds the next line.</p>
+          <p v-if="linesFull" class="hint" role="status">
+            That’s the most lines a conversation can have ({{ MAX_LINES }}).
+          </p>
+          <p v-else class="hint muted">
+            Tap Me / Them to switch who said it. Enter adds the next line.
+          </p>
         </template>
+      </div>
+      <div class="details">
+        <button
+          type="button"
+          class="details-toggle"
+          :aria-expanded="showDetails"
+          aria-controls="moment-details"
+          @click="showDetails = !showDetails"
+        >
+          <span class="field-label">Details</span>
+          <span class="details-summary">
+            {{ details }}
+            <template v-for="tag in form.tags" :key="tag">
+              {{ ' ' }}<span class="tag" :data-tag-color="log.tagColors[tag]">#{{ tag }}</span>
+            </template>
+          </span>
+          <svg
+            class="chevron"
+            :class="{ open: showDetails }"
+            viewBox="0 0 24 24"
+            aria-hidden="true"
+          >
+            <path d="m9 6 6 6-6 6" />
+          </svg>
+        </button>
+        <div v-if="showDetails" id="moment-details" class="details-body">
+          <fieldset>
+            <legend>How</legend>
+            <ChipPicker v-model="form.channel" :options="CHANNELS" required />
+          </fieldset>
+          <fieldset>
+            <legend>When</legend>
+            <ChipPicker v-model="form.timeOfDay" :options="TIMES_OF_DAY" />
+          </fieldset>
+          <fieldset>
+            <legend>Where</legend>
+            <ChipPicker
+              v-model="form.place"
+              :options="log.suggestedPlaces"
+              :limit="6"
+              allow-custom
+            />
+          </fieldset>
+          <fieldset>
+            <legend>Tags</legend>
+            <TagInput
+              v-model="form.tags"
+              :suggestions="log.suggestedTags"
+              :colors="log.tagColors"
+              :limit="8"
+              :max="MAX_TAGS"
+            />
+          </fieldset>
+        </div>
       </div>
       <div class="field">
         <label class="field-label" for="moment-quote">A line worth keeping</label>
         <input id="moment-quote" v-model="form.quote" class="quote-input" placeholder="Optional" />
       </div>
 
-      <fieldset>
-        <legend>How</legend>
-        <ChipPicker v-model="form.channel" :options="CHANNELS" required />
-      </fieldset>
-      <fieldset>
-        <legend>When</legend>
-        <ChipPicker v-model="form.timeOfDay" :options="TIMES_OF_DAY" />
-      </fieldset>
-      <fieldset>
-        <legend>Where</legend>
-        <ChipPicker v-model="form.place" :options="log.places" allow-custom />
-      </fieldset>
-      <fieldset>
-        <legend>Tags</legend>
-        <TagInput v-model="form.tags" :suggestions="log.tags" />
-      </fieldset>
       <fieldset>
         <legend>Photos</legend>
         <div class="photos">
@@ -321,12 +436,15 @@ defineExpose({ open })
             </button>
           </div>
           <div v-for="n in preparing" :key="`preparing-${n}`" class="photo preparing">…</div>
-          <button type="button" class="photo add" @click="fileInput.click()">
+          <button v-if="photosLeft > 0" type="button" class="photo add" @click="fileInput.click()">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
             Photo
           </button>
         </div>
         <input ref="fileInput" type="file" accept="image/*" multiple hidden @change="addPhotos" />
+        <p v-if="photosLeft <= 0 && !photoError" class="hint muted photo-limit" role="status">
+          That’s the most photos a moment can have ({{ MAX_PHOTOS }}).
+        </p>
         <p v-if="photoError" class="photo-error">{{ photoError }}</p>
       </fieldset>
       <div class="field">
@@ -474,6 +592,58 @@ h2 {
 }
 textarea {
   font-size: 1.05rem;
+}
+.details {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.details-toggle {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: var(--control-h);
+  padding: 0 var(--control-px);
+  border: none;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.details-toggle .field-label {
+  margin: 0;
+}
+.details-summary {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 0.9rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.chevron {
+  flex-shrink: 0;
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: var(--muted);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition: transform 0.2s;
+}
+.chevron.open {
+  transform: rotate(90deg);
+}
+.details-body {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  padding: 10px var(--control-px) 16px;
+}
+.photo-limit {
+  margin-top: 8px;
 }
 .quote-input {
   font-style: italic;

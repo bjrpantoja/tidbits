@@ -8,11 +8,14 @@ Tidbits is a private journal for small moments: something someone said, a coffee
 
 - **Quick capture:** log a moment as a note or as a back-and-forth conversation, with a quote, place, time of day and tags.
 - **Photos and screenshots:** images are shrunk on your device before upload, which also strips their location data. Long screenshots stay readable.
-- **Timeline:** moments grouped by day, with an optional daily reflection and filters by tag, place and channel.
-- **Quotes and calendar:** every saved line in one place, and a monthly heatmap of your days.
+- **Timeline:** moments grouped by day, with text search, favorites, and filters by tag, place and channel. A look-back card brings up an older moment.
+- **Reflections:** a short note for any day, even one with no moments.
+- **Quotes and calendar:** every saved line in one place, and a monthly heatmap of your days with a short recap.
 - **Offline first:** read and write without a connection; changes sync when you're back online.
 - **App lock:** an optional 4-digit PIN for each device.
-- **Export and import:** download everything as JSON, or bring in a journal you kept as a Gmail draft.
+- **Tags:** rename, merge, color or delete them across every moment.
+- **Drafts and undo:** unsaved words survive the app locking or closing, and a deleted moment can be brought back for a few seconds.
+- **Backup and import:** download everything as JSON and restore it later, or bring in a journal you kept as a Gmail draft.
 
 One of the times of day is **Pauwi**, Filipino for "on the way home". Some of the best moments happen then.
 
@@ -61,24 +64,34 @@ npx firebase-tools deploy --only hosting
 
 ### Other commands
 
-| Command           | What it does                            |
-| ----------------- | --------------------------------------- |
-| `npm run preview` | Serve the production build locally      |
-| `npm run lint`    | Check the code and fix what it can      |
-| `npm run format`  | Format the files in `src/`              |
+| Command           | What it does                       |
+| ----------------- | ---------------------------------- |
+| `npm run preview` | Serve the production build locally |
+| `npm test`        | Run the automated tests            |
+| `npm run lint`    | Check the code and fix what it can |
+| `npm run format`  | Format the files in `src/`         |
+
+## Rules to keep when changing the code
+
+- **Tag colors are listed in three places:** `src/lib/tagColors.js`, `src/assets/main.css` and `firestore.rules`.
+- **Everything stays under `users/{uid}`**, and only that account can reach it. Keep it that way in `firestore.rules`.
+- **Don't wait for saves.** Firestore writes don't finish while offline, so save in the background and let the local copy update the screen.
+- **Dates are local.** Use `toISODate` and `parseISODate` from `src/lib/dates.js`; UTC puts late-night moments on the wrong day.
+- **Old moments lack newer fields.** Handle missing values, and keep the limits in `src/lib/limits.js` and `firestore.rules` the same.
+- **Any new form needs a draft.** The app lock removes the page, so keep unsaved text with `useDrafts` from `src/stores/drafts.js`.
 
 ## Privacy
 
 - Each account's data sits under its own user ID, and [`firestore.rules`](firestore.rules) lets only that account read or write it.
 - Entries are **not end-to-end encrypted**. Whoever runs the Firebase project can read them in the Firebase console.
 - The PIN is a privacy screen, not encryption. Only a salted hash of it is stored, on the device.
+- Unsaved drafts are kept on the device, unencrypted like the rest of the offline copy, and erased when you sign out.
 - Signing out doesn't erase the offline copy from the device. On a shared device, clear the site's data too.
 
 ## Known limits
 
-- A JSON export can't be imported back in yet.
-- There is no text search.
-- There are no automated tests.
+- Restoring a backup needs a connection, so it can check for newer edits first.
+- The automated tests cover dates, search, drafts, limits, backup, suggestions, recaps and the Gmail import, not the screens.
 
 ## License
 

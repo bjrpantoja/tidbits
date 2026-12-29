@@ -6,6 +6,8 @@ const props = defineProps({
   options: { type: Array, required: true },
   allowCustom: { type: Boolean, default: false },
   required: { type: Boolean, default: false },
+  // Show this many at first, with the rest behind More.
+  limit: { type: Number, default: Infinity },
 })
 const model = defineModel({ type: String, default: '' })
 
@@ -16,6 +18,13 @@ const items = computed(() => {
   }
   return list
 })
+
+const showAll = ref(false)
+const shown = computed(() =>
+  showAll.value
+    ? items.value
+    : items.value.filter((o, i) => i < props.limit || o.value === model.value),
+)
 
 const adding = ref(false)
 const custom = ref('')
@@ -34,7 +43,7 @@ function addCustom() {
 <template>
   <div class="chips">
     <button
-      v-for="item in items"
+      v-for="item in shown"
       :key="item.value"
       type="button"
       class="chip"
@@ -42,6 +51,14 @@ function addCustom() {
       @click="pick(item.value)"
     >
       {{ item.label }}
+    </button>
+    <button
+      v-if="shown.length < items.length"
+      type="button"
+      class="chip ghost"
+      @click="showAll = true"
+    >
+      More…
     </button>
     <template v-if="allowCustom">
       <input

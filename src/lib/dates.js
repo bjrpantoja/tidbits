@@ -28,6 +28,27 @@ export function formatDay(iso) {
   })
 }
 
+// The same date in pieces, for the journal-style day header: 29 / Today / Tuesday, December.
+export function dayParts(iso) {
+  const date = parseISODate(iso)
+  const now = new Date()
+  const weekday = date.toLocaleDateString(undefined, { weekday: 'long' })
+  const month = date.toLocaleDateString(undefined, {
+    month: 'long',
+    year: date.getFullYear() === now.getFullYear() ? undefined : 'numeric',
+  })
+  const relative = [0, 1].find(
+    (ago) => iso === toISODate(new Date(now.getFullYear(), now.getMonth(), now.getDate() - ago)),
+  )
+  return relative === undefined
+    ? { day: date.getDate(), title: weekday, subtitle: month }
+    : {
+        day: date.getDate(),
+        title: ['Today', 'Yesterday'][relative],
+        subtitle: `${weekday}, ${month}`,
+      }
+}
+
 // "Pauwi" is Filipino for "on the way home".
 export const TIMES_OF_DAY = [
   { value: 'morning', label: 'Morning' },
@@ -42,5 +63,6 @@ export function guessTimeOfDay(date = new Date()) {
   if (hour < 11) return 'morning'
   if (hour < 13) return 'lunch'
   if (hour < 17) return 'afternoon'
-  return 'pauwi'
+  if (hour < 19) return 'pauwi'
+  return 'evening'
 }

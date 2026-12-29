@@ -1,3 +1,5 @@
+import { MAX_TAGS } from './limits'
+
 // Parses a journal kept as a Gmail draft: "Month Day:" headers (newest first), "-" bullets for moments,
 // and any other lines under a day as that day's reflection. Pure function, no Firebase.
 
@@ -29,6 +31,8 @@ const TIME_WORDS = [
   ['afternoon', /\bafternoon\b/i],
   // "Pauwi" is Filipino for "on the way home".
   ['pauwi', /\b(pauwi|uwian|going home|walk(?:ing|ed)? home)\b/i],
+  // "Gabi" is Filipino for "night", and "kagabi" for "last night".
+  ['evening', /\b(evening|night|tonight|dinner|gabi|kagabi)\b/i],
 ]
 // "chat" alone is ambiguous (an in-person chat), so only clearly remote words count.
 const CHAT_WORDS =
@@ -60,7 +64,9 @@ function parseBullet(text, known) {
     channel: CHAT_WORDS.test(text) ? 'chat' : 'in-person',
     timeOfDay: TIME_WORDS.find(([, re]) => re.test(text))?.[0] ?? '',
     place: findKnown(text, known.places),
-    tags: known.tags.filter((t) => new RegExp(`\\b${escapeRegExp(t)}\\b`, 'i').test(text)),
+    tags: known.tags
+      .filter((t) => new RegExp(`\\b${escapeRegExp(t)}\\b`, 'i').test(text))
+      .slice(0, MAX_TAGS),
   }
 }
 

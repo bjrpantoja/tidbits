@@ -14,6 +14,7 @@ export const LOCK_AFTER_OPTIONS = [
 ]
 
 const storageKey = (uid) => `tidbits-lock:${uid}`
+const triesKey = (uid) => `tidbits-lock-tries:${uid}`
 const toHex = (bytes) =>
   [...new Uint8Array(bytes)].map((b) => b.toString(16).padStart(2, '0')).join('')
 const fromHex = (hex) => new Uint8Array(hex.match(/../g).map((h) => parseInt(h, 16)))
@@ -30,9 +31,9 @@ async function hashPin(pin, salt, iterations) {
   return toHex(bits)
 }
 
-function readConfig(uid) {
+function readJSON(key) {
   try {
-    return JSON.parse(localStorage.getItem(storageKey(uid))) || null
+    return JSON.parse(localStorage.getItem(key)) || null
   } catch {
     return null
   }
@@ -54,12 +55,26 @@ export const useLockStore = defineStore('lock', () => {
     else localStorage.removeItem(storageKey(uid.value))
   }
 
+  // Wrong tries are kept on the device too, so reloading doesn't skip the wait.
+  function setTries(failed, until) {
+    failedAttempts.value = failed
+    cooldownUntil.value = until
+    if (failed || until) {
+      localStorage.setItem(triesKey(uid.value), JSON.stringify({ failed, until }))
+    } else {
+      localStorage.removeItem(triesKey(uid.value))
+    }
+  }
+
   // Called whenever the signed-in account changes. A fresh launch with a PIN set starts locked.
   function load(newUid) {
     uid.value = newUid
-    config.value = newUid ? readConfig(newUid) : null
+    config.value = newUid ? readJSON(storageKey(newUid)) : null
     locked.value = enabled.value
-    failedAttempts.value = 0
+    const tries = newUid ? readJSON(triesKey(newUid)) : null
+    failedAttempts.value = tries?.failed ?? 0
+    // Never longer than one full wait, even if the device's clock has been changed since.
+    cooldownUntil.value = Math.min(tries?.until ?? 0, Date.now() + COOLDOWN_MS)
   }
 
   async function setPin(pin) {
@@ -82,6 +97,7 @@ export const useLockStore = defineStore('lock', () => {
     config.value = null
     locked.value = false
     save()
+    setTries(0, 0)
   }
 
   // Returns true when the PIN matches. Repeated misses trigger a short cooldown.
@@ -90,14 +106,11 @@ export const useLockStore = defineStore('lock', () => {
     const { salt, hash, iterations } = config.value
     if ((await hashPin(pin, fromHex(salt), iterations)) === hash) {
       locked.value = false
-      failedAttempts.value = 0
+      setTries(0, 0)
       return true
     }
-    failedAttempts.value++
-    if (failedAttempts.value >= MAX_ATTEMPTS) {
-      failedAttempts.value = 0
-      cooldownUntil.value = Date.now() + COOLDOWN_MS
-    }
+    if (failedAttempts.value + 1 >= MAX_ATTEMPTS) setTries(0, Date.now() + COOLDOWN_MS)
+    else setTries(failedAttempts.value + 1, 0)
     return false
   }
 

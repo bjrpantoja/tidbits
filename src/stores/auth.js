@@ -8,11 +8,14 @@ import {
   signOut as firebaseSignOut,
 } from 'firebase/auth'
 import { auth, googleProvider } from '@/firebase'
+import { clearAllDrafts } from '@/lib/drafts'
 
 export const useAuthStore = defineStore('auth', () => {
   // shallowRef: the Firebase User object shouldn't be wrapped in a deep reactive proxy.
   const user = shallowRef(null)
   const ready = ref(false)
+  // Goes up at each sign-out, so text held in memory never reappears in a later session.
+  const session = ref(0)
   let readyPromise = null
 
   // Resolves once Firebase has restored the session. Read `user` for the current value.
@@ -20,6 +23,10 @@ export const useAuthStore = defineStore('auth', () => {
     if (!readyPromise) {
       readyPromise = new Promise((resolve) => {
         onAuthStateChanged(auth, (u) => {
+          if (user.value && user.value.uid !== u?.uid) {
+            clearAllDrafts(user.value.uid)
+            session.value++
+          }
           user.value = u
           ready.value = true
           resolve(u)
@@ -50,5 +57,5 @@ export const useAuthStore = defineStore('auth', () => {
     await firebaseSignOut(auth)
   }
 
-  return { user, ready, init, signIn, signOut }
+  return { user, ready, session, init, signIn, signOut }
 })
