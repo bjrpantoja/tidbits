@@ -48,12 +48,7 @@ const shownDays = computed(() =>
 )
 
 function details(moment) {
-  return [
-    moment.timeOfDay,
-    moment.channel === 'chat' ? 'Chat' : '',
-    moment.place,
-    ...moment.tags.map((t) => `#${t}`),
-  ].filter(Boolean)
+  return [moment.timeOfDay, moment.channel === 'chat' ? 'Chat' : '', moment.place].filter(Boolean)
 }
 
 function runImport() {
@@ -143,7 +138,12 @@ function runImport() {
             <li v-for="(m, i) in day.moments" :key="i">
               <span v-if="m.description">{{ m.description }}</span>
               <em v-if="m.quote" class="quote">“{{ m.quote }}”</em>
-              <span v-if="details(m).length" class="details">{{ details(m).join(' · ') }}</span>
+              <span v-if="details(m).length || m.tags.length" class="details">
+                {{ details(m).join(' · ') }}
+                <template v-for="t in m.tags" :key="t">
+                  {{ ' ' }}<span class="tag" :data-tag-color="log.tagColors[t]">#{{ t }}</span>
+                </template>
+              </span>
             </li>
           </ul>
           <p v-if="day.reflection" class="reflection">{{ day.reflection }}</p>

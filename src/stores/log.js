@@ -14,10 +14,12 @@ import {
   query,
   serverTimestamp,
   setDoc,
+  updateDoc,
   writeBatch,
 } from 'firebase/firestore'
 import { db } from '@/firebase'
 import { BACKUP_VERSION, fromBase64, planRestore, toBase64, toPlain } from '@/lib/backup'
+import { suggestPlaces, suggestTags } from '@/lib/suggest'
 import { useAuthStore } from '@/stores/auth'
 
 // The people collection exists from day one but is hidden in the UI; the app logs for one person.
@@ -57,6 +59,8 @@ export const useLogStore = defineStore('log', () => {
   const moments = shallowRef([])
   const entries = shallowRef({})
   const tags = shallowRef([])
+  // Only the tags that were given a color: name → color.
+  const tagColors = shallowRef({})
   const loading = ref(true)
   const hasPendingWrites = ref(false)
   const error = ref('')
@@ -163,7 +167,11 @@ export const useLogStore = defineStore('log', () => {
       onSnapshot(
         query(col('tags'), orderBy('name')),
         (snap) => {
-          tags.value = snap.docs.map((d) => d.data().name)
+          const list = snap.docs.map((d) => d.data())
+          tags.value = list.map((tag) => tag.name)
+          tagColors.value = Object.fromEntries(
+            list.filter((tag) => tag.color).map((tag) => [tag.name, tag.color]),
+          )
         },
         onError,
       ),
@@ -177,6 +185,7 @@ export const useLogStore = defineStore('log', () => {
     moments.value = []
     entries.value = {}
     tags.value = []
+    tagColors.value = {}
     hasPendingWrites.value = false
     momentsCurrent.value = false
     entriesCurrent.value = false
@@ -225,6 +234,10 @@ export const useLogStore = defineStore('log', () => {
   const places = computed(() =>
     uniqueSorted([...DEFAULT_PLACES, ...moments.value.map((m) => m.place)]),
   )
+
+  // For the moment sheet: the likely ones first.
+  const suggestedPlaces = computed(() => suggestPlaces(moments.value, places.value))
+  const suggestedTags = computed(() => suggestTags(moments.value, tags.value))
 
   // Every tag with how many moments use it, most used first. Includes tags nothing uses any more.
   const tagCounts = computed(() => {
@@ -410,7 +423,12 @@ export const useLogStore = defineStore('log', () => {
     const { write, commit } = batchWriter()
     // Before adding the new name: "long walk" and "long-walk" share a document ID.
     if (tags.value.includes(from)) write((b) => b.delete(doc(col('tags'), tagId(from))))
-    if (to) write((b) => b.set(doc(col('tags'), tagId(to)), { name: to }))
+    if (to) {
+      const tag = { name: to }
+      const color = tagColors.value[to] ?? tagColors.value[from]
+      if (color) tag.color = color
+      write((b) => b.set(doc(col('tags'), tagId(to)), tag))
+    }
     for (const moment of moments.value) {
       if (!moment.tags.includes(from)) continue
       const renamed = moment.tags.map((t) => (t === from ? to : t)).filter(Boolean)
@@ -423,6 +441,26 @@ export const useLogStore = defineStore('log', () => {
       )
     }
     commit()
+  }
+
+  // An empty color takes it away.
+  function setTagColor(name, color) {
+    commitInBackground(
+      setDoc(
+        doc(col('tags'), tagId(name)),
+        { name, color: color || deleteField() },
+        { merge: true },
+      ),
+    )
+  }
+
+  function toggleFavorite(moment) {
+    commitInBackground(
+      updateDoc(doc(col('moments'), moment.id), {
+        favorite: !moment.favorite,
+        updatedAt: serverTimestamp(),
+      }),
+    )
   }
 
   // Loads a photo's full-size parts (from the offline cache when there's no connection) and
@@ -464,6 +502,7 @@ export const useLogStore = defineStore('log', () => {
       people: people.value,
       entries: Object.entries(entries.value).map(([id, entry]) => ({ id, ...entry })),
       tags: tags.value,
+      tagColors: tagColors.value,
       moments: moments.value.map(({ pending: _pending, ...moment }) => moment),
     }
     if (includePhotos) {
@@ -553,7 +592,10 @@ export const useLogStore = defineStore('log', () => {
       write((b) => b.set(doc(col('entries'), entryId(date)), entry, { merge: true }))
     }
     for (const name of plan.tags) {
-      write((b) => b.set(doc(col('tags'), tagId(name)), { name }, { merge: true }))
+      const tag = { name }
+      // Only for tags being added; one that's already here keeps the look it has now.
+      if (backup.tagColors[name]) tag.color = backup.tagColors[name]
+      write((b) => b.set(doc(col('tags'), tagId(name)), tag, { merge: true }))
     }
     commit()
     return { added: plan.add.length, updated: plan.update.length, reflections: reflections.size }
@@ -620,8 +662,11 @@ export const useLogStore = defineStore('log', () => {
     moments,
     tags,
     tagCounts,
+    tagColors,
     days,
     places,
+    suggestedPlaces,
+    suggestedTags,
     loading,
     hasPendingWrites,
     upToDate,
@@ -632,6 +677,8 @@ export const useLogStore = defineStore('log', () => {
     deleteMoment,
     undoDelete,
     replaceTag,
+    setTagColor,
+    toggleFavorite,
     loadPhoto,
     saveReflection,
     exportData,

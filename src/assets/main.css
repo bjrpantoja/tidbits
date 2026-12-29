@@ -35,29 +35,50 @@
   --warning: #c98a1c;
   --danger: #b83a2e;
   --danger-bg: #f8e4e0;
+
+  /* Soft colors a tag can be given. */
+  --tag-rose-bg: #f8dce1;
+  --tag-rose-text: #8f2f48;
+  --tag-amber-bg: #f7e3b8;
+  --tag-amber-text: #754c08;
+  --tag-green-bg: #dbeacb;
+  --tag-green-text: #40601f;
+  --tag-blue-bg: #d6e6f2;
+  --tag-blue-text: #285a7d;
+  --tag-violet-bg: #e6def4;
+  --tag-violet-text: #5f4390;
   --shadow: 0 1px 2px rgb(60 40 20 / 0.06), 0 6px 20px rgb(60 40 20 / 0.06);
   color-scheme: light;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #17151a;
-    --surface: #211e24;
-    --text: #f1ebe3;
-    --muted: #a39a92;
-    --border: #35303a;
-    --chip: #2b272f;
-    --accent: #e8885d;
-    --accent-text: #f0a27c;
-    --accent-soft: #3b2a24;
-    --on-accent: #1b1512;
-    --ok: #6cc187;
-    --warning: #e6b155;
-    --danger: #f07a6c;
-    --danger-bg: #3a1f1c;
-    --shadow: 0 1px 2px rgb(0 0 0 / 0.3), 0 6px 20px rgb(0 0 0 / 0.25);
-    color-scheme: dark;
-  }
+/* Set on <html> by index.html and src/lib/theme.js, from the choice in More or the device. */
+:root[data-theme='dark'] {
+  --tag-rose-bg: #45242d;
+  --tag-rose-text: #f3a9b8;
+  --tag-amber-bg: #42321a;
+  --tag-amber-text: #ecc071;
+  --tag-green-bg: #2b3822;
+  --tag-green-text: #b0d18c;
+  --tag-blue-bg: #203442;
+  --tag-blue-text: #99c8e8;
+  --tag-violet-bg: #342a47;
+  --tag-violet-text: #c8b2ee;
+  --bg: #17151a;
+  --surface: #211e24;
+  --text: #f1ebe3;
+  --muted: #a39a92;
+  --border: #35303a;
+  --chip: #2b272f;
+  --accent: #e8885d;
+  --accent-text: #f0a27c;
+  --accent-soft: #3b2a24;
+  --on-accent: #1b1512;
+  --ok: #6cc187;
+  --warning: #e6b155;
+  --danger: #f07a6c;
+  --danger-bg: #3a1f1c;
+  --shadow: 0 1px 2px rgb(0 0 0 / 0.3), 0 6px 20px rgb(0 0 0 / 0.25);
+  color-scheme: dark;
 }
 
 *,
@@ -341,4 +362,53 @@ code {
   overflow: hidden;
   clip-path: inset(50%);
   white-space: nowrap;
+}
+
+/* Tags. Without a chosen color they're plain accent text. */
+.tag {
+  color: var(--accent-text);
+  font-weight: 500;
+  text-decoration: none;
+}
+[data-tag-color='rose'] {
+  --tag-bg: var(--tag-rose-bg);
+  --tag-text: var(--tag-rose-text);
+}
+[data-tag-color='amber'] {
+  --tag-bg: var(--tag-amber-bg);
+  --tag-text: var(--tag-amber-text);
+}
+[data-tag-color='green'] {
+  --tag-bg: var(--tag-green-bg);
+  --tag-text: var(--tag-green-text);
+}
+[data-tag-color='blue'] {
+  --tag-bg: var(--tag-blue-bg);
+  --tag-text: var(--tag-blue-text);
+}
+[data-tag-color='violet'] {
+  --tag-bg: var(--tag-violet-bg);
+  --tag-text: var(--tag-violet-text);
+}
+.tag[data-tag-color],
+.chip[data-tag-color] {
+  background: var(--tag-bg);
+  color: var(--tag-text);
+}
+.tag[data-tag-color] {
+  padding: 1px 8px;
+  border-radius: 999px;
+}
+
+/* Someone's words, in the softest and most playful cut of the typeface. */
+.quoted {
+  font-style: italic;
+  font-variation-settings:
+    'SOFT' 100,
+    'WONK' 1;
+  font-weight: 420;
+  line-height: 1.3;
+  letter-spacing: -0.01em;
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
 }

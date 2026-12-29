@@ -28,7 +28,9 @@ const quotes = computed(() =>
     <ul v-else class="wall">
       <li v-for="q in quotes" :key="q.id">
         <RouterLink :to="{ name: 'timeline', query: { date: q.date } }" class="card">
-          <blockquote>{{ q.quote }}</blockquote>
+          <blockquote class="quoted" :class="{ long: q.quote.length > 140 }">
+            {{ q.quote }}
+          </blockquote>
           <p class="meta">
             {{ formatDay(q.date) }}<template v-if="q.context"> · {{ q.context }}</template>
           </p>
@@ -49,24 +51,25 @@ const quotes = computed(() =>
 .card {
   position: relative;
   display: block;
-  padding: 22px 20px 18px 48px;
+  padding: 52px 22px 18px;
   color: inherit;
   text-decoration: none;
 }
 .card::before {
   content: '“';
   position: absolute;
-  top: 6px;
-  left: 16px;
+  top: 12px;
+  left: 20px;
   color: var(--accent);
-  font-size: 3rem;
+  font-size: 4rem;
   line-height: 1;
 }
 blockquote {
   margin: 0;
-  font-size: 1.2rem;
-  font-style: italic;
-  line-height: 1.4;
+  font-size: 1.75rem;
+}
+blockquote.long {
+  font-size: 1.35rem;
 }
 .meta {
   margin: 10px 0 0;

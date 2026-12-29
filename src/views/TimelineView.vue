@@ -1,11 +1,13 @@
 <script setup>
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import DayCard from '@/components/DayCard.vue'
+import LookBack from '@/components/LookBack.vue'
 import MomentSheet from '@/components/MomentSheet.vue'
 import PhotoViewer from '@/components/PhotoViewer.vue'
-import { formatDay } from '@/lib/dates'
+import { formatDay, toISODate } from '@/lib/dates'
 import { filterDays } from '@/lib/search'
+import { useDrafts } from '@/stores/drafts'
 import { useLogStore } from '@/stores/log'
 
 const CHANNEL_LABELS = { 'in-person': 'In person', chat: 'Chat' }
@@ -43,6 +45,7 @@ const filters = computed(() => ({
   channel: route.query.channel ?? '',
   place: route.query.place ?? '',
   date: route.query.date ?? '',
+  favorite: route.query.favorite ?? '',
 }))
 const filtered = computed(() => Object.values(filters.value).some(Boolean))
 
@@ -56,7 +59,39 @@ function clearFilters() {
   router.replace({ query: {} })
 }
 
-const days = computed(() => (filtered.value ? filterDays(log.days, filters.value) : log.days))
+const emptyDay = (date) => ({ date, reflection: '', moments: [] })
+
+// Empty days with a reflection that was being typed when the app locked or closed.
+const draftDates = useDrafts()
+  .names()
+  .filter((name) => name.startsWith('reflection:'))
+  .map((name) => name.slice('reflection:'.length))
+
+const days = computed(() => {
+  if (!filtered.value) {
+    const missing = draftDates.filter((date) => !log.days.some((day) => day.date === date))
+    if (!missing.length) return log.days
+    return [...log.days, ...missing.map(emptyDay)].sort((a, b) => b.date.localeCompare(a.date))
+  }
+  const found = filterDays(log.days, filters.value)
+  // Asking for one empty day shows it anyway, ready for a reflection.
+  const { date, ...others } = filters.value
+  const onlyDate = !Object.values(others).some(Boolean)
+  const valid = /^\d{4}-\d{2}-\d{2}$/.test(date) && date <= toISODate()
+  return !found.length && onlyDate && valid ? [emptyDay(date)] : found
+})
+
+const todayIsEmpty = computed(() => !log.days.some((day) => day.date === toISODate()))
+
+// The app icon's "New moment" shortcut opens /?new=1. Behind the PIN this page doesn't exist yet,
+// so the sheet waits until after unlocking.
+async function openFromShortcut() {
+  if (!route.query.new) return
+  sheet.value.open()
+  await router.replace({ query: { ...route.query, new: undefined } })
+}
+onMounted(openFromShortcut)
+watch(() => route.query.new, openFromShortcut)
 
 const matchSummary = computed(() => {
   const moments = days.value.reduce((n, day) => n + day.moments.length, 0)
@@ -81,9 +116,11 @@ const activeChips = computed(() =>
           ? `#${value}`
           : key === 'channel'
             ? CHANNEL_LABELS[value]
-            : key === 'date'
-              ? formatDay(value)
-              : value,
+            : key === 'favorite'
+              ? '♥ Favorites'
+              : key === 'date'
+                ? formatDay(value)
+                : value,
     })),
 )
 </script>
@@ -121,6 +158,7 @@ const activeChips = computed(() =>
         type="button"
         class="chip"
         aria-pressed="true"
+        :data-tag-color="chip.key === 'tag' ? log.tagColors[filters.tag] : undefined"
         :aria-label="`Remove filter ${chip.label}`"
         @click="setFilter(chip.key, '')"
       >
@@ -154,12 +192,30 @@ const activeChips = computed(() =>
           <option v-for="place in log.places" :key="place" :value="place">{{ place }}</option>
         </select>
       </label>
+      <label class="favorites">
+        <input
+          type="checkbox"
+          :checked="!!filters.favorite"
+          @change="setFilter('favorite', $event.target.checked ? '1' : '')"
+        />
+        Favorites only
+      </label>
     </div>
 
     <p v-if="filtered" class="muted summary">
       {{ matchSummary }}
       <button type="button" class="btn link small" @click="clearFilters">Clear filters</button>
     </p>
+
+    <template v-if="!filtered && !log.loading">
+      <LookBack />
+      <RouterLink
+        v-if="todayIsEmpty"
+        :to="{ query: { date: toISODate() } }"
+        class="btn link small reflect-today"
+        >+ Reflect on today</RouterLink
+      >
+    </template>
 
     <p v-if="log.loading" class="muted empty">Loading…</p>
     <div v-else-if="!days.length" class="empty">
@@ -177,7 +233,7 @@ const activeChips = computed(() =>
       :day="day"
       :initially-open="filtered || i < 3"
       @edit="sheet.open($event)"
-      @view-photo="viewer.open($event)"
+      @view-photo="viewer.open($event.photos, $event.index)"
     />
 
     <button type="button" class="fab" aria-label="Add moment" @click="sheet.open()">
@@ -215,6 +271,18 @@ const activeChips = computed(() =>
 }
 .filters .field-label {
   margin-bottom: 6px;
+}
+.favorites {
+  display: flex;
+  align-items: center;
+  align-self: end;
+  gap: 10px;
+  min-height: var(--control-h);
+  font-size: 0.9rem;
+  cursor: pointer;
+}
+.reflect-today {
+  margin-bottom: 12px;
 }
 .summary {
   display: flex;

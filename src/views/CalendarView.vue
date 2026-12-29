@@ -1,5 +1,6 @@
 <script setup>
 import { computed } from 'vue'
+import { monthRecap } from '@/lib/recap'
 import { useRoute, useRouter } from 'vue-router'
 import { toISODate } from '@/lib/dates'
 import { useLogStore } from '@/stores/log'
@@ -28,7 +29,7 @@ function shiftMonth(delta) {
   router.replace({ query: { month: toISODate(d).slice(0, 7) } })
 }
 
-const counts = computed(() => new Map(log.days.map((day) => [day.date, day.moments.length])))
+const loggedDays = computed(() => new Map(log.days.map((day) => [day.date, day])))
 
 function level(count) {
   if (!count) return 0
@@ -46,8 +47,19 @@ const cells = computed(() => {
   const today = toISODate()
   const days = Array.from({ length: daysInMonth }, (_, i) => {
     const date = toISODate(new Date(year, m, i + 1))
-    const count = counts.value.get(date) ?? 0
-    return { key: date, date, day: i + 1, count, level: level(count), today: date === today }
+    const logged = loggedDays.value.get(date)
+    const count = logged?.moments.length ?? 0
+    return {
+      key: date,
+      date,
+      day: i + 1,
+      count,
+      // A day with only a reflection gets its own mark and isn't counted.
+      reflectionOnly: !count && !!logged?.reflection,
+      level: level(count),
+      today: date === today,
+      future: date > today,
+    }
   })
   return [...blanks, ...days]
 })
@@ -57,8 +69,21 @@ const stats = computed(() => {
   return { days: days.length, moments: days.reduce((n, c) => n + c.count, 0) }
 })
 
+const recap = computed(() =>
+  monthRecap(
+    log.days.flatMap((day) => day.moments),
+    toISODate(month.value).slice(0, 7),
+  ),
+)
+
+function describe(cell) {
+  if (cell.reflectionOnly) return `${cell.date}: reflection only`
+  return `${cell.date}: ${cell.count} ${cell.count === 1 ? 'moment' : 'moments'}`
+}
+
+// Empty days open too, so a reflection can be added.
 function openDay(cell) {
-  if (cell.count) router.push({ name: 'timeline', query: { date: cell.date } })
+  if (cell.count || !cell.future) router.push({ name: 'timeline', query: { date: cell.date } })
 }
 </script>
 
@@ -89,22 +114,55 @@ function openDay(cell) {
             type="button"
             class="cell"
             :class="[`level-${cell.level}`, { today: cell.today }]"
-            :disabled="!cell.count"
-            :aria-label="`${cell.date}: ${cell.count} ${cell.count === 1 ? 'moment' : 'moments'}`"
+            :disabled="cell.future && !cell.count"
+            :aria-label="describe(cell)"
             @click="openDay(cell)"
           >
             <span class="day">{{ cell.day }}</span>
             <span v-if="cell.count" class="count">{{ cell.count }}</span>
+            <span v-else-if="cell.reflectionOnly" class="reflection-mark"></span>
           </button>
         </template>
       </div>
 
       <div class="legend muted" aria-hidden="true">
+        <span class="reflection-key"><span class="reflection-mark"></span> Reflection only</span>
         Less
         <span v-for="l in 5" :key="l" class="swatch" :class="`level-${l - 1}`"></span>
         More
       </div>
     </div>
+
+    <section v-if="recap" class="card recap" aria-labelledby="recap-title">
+      <h2 id="recap-title">This month</h2>
+      <dl>
+        <template v-if="recap.tags.length">
+          <dt>Top tags</dt>
+          <dd class="tags">
+            <RouterLink
+              v-for="tag in recap.tags"
+              :key="tag.name"
+              :to="{ name: 'timeline', query: { tag: tag.name } }"
+              class="tag"
+              :data-tag-color="log.tagColors[tag.name]"
+              >#{{ tag.name }}</RouterLink
+            >
+          </dd>
+        </template>
+        <template v-if="recap.place">
+          <dt>Most often at</dt>
+          <dd>{{ recap.place.name }}</dd>
+        </template>
+        <dt>How</dt>
+        <dd>{{ recap.inPerson }} in person, {{ recap.chat }} by chat</dd>
+      </dl>
+      <RouterLink
+        v-if="recap.quote"
+        :to="{ name: 'timeline', query: { date: recap.quote.date } }"
+        class="recap-quote quoted"
+        >“{{ recap.quote.quote }}”</RouterLink
+      >
+    </section>
   </main>
 </template>
 
@@ -202,6 +260,52 @@ function openDay(cell) {
 .level-4 {
   background: var(--accent);
   color: var(--on-accent);
+}
+.reflection-mark {
+  width: 12px;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--accent);
+}
+.reflection-key {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-right: auto;
+}
+.recap {
+  margin-top: 14px;
+}
+.recap h2 {
+  margin: 0 0 12px;
+  font-size: 1.05rem;
+}
+dl {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 8px 16px;
+  margin: 0;
+  font-size: 0.9rem;
+}
+dt {
+  color: var(--muted);
+}
+dd {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+}
+.recap-quote {
+  display: block;
+  margin-top: 16px;
+  color: var(--text);
+  font-size: 1.4rem;
+  text-decoration: none;
 }
 .legend {
   display: flex;

@@ -1,5 +1,6 @@
 import './assets/main.css'
 import './lib/install'
+import './lib/theme'
 
 import { createApp } from 'vue'
 import { createPinia } from 'pinia'

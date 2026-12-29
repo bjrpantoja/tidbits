@@ -3,6 +3,10 @@ import { computed, ref } from 'vue'
 
 const props = defineProps({
   suggestions: { type: Array, default: () => [] },
+  // Tag name → color, for the tags that have one.
+  colors: { type: Object, default: () => ({}) },
+  // Suggest this many at first, with the rest behind More.
+  limit: { type: Number, default: Infinity },
   max: { type: Number, default: Infinity },
 })
 const model = defineModel({ type: Array, default: () => [] })
@@ -11,6 +15,9 @@ const text = ref('')
 const full = computed(() => model.value.length >= props.max)
 
 const unused = computed(() => props.suggestions.filter((t) => !model.value.includes(t)))
+
+const showAll = ref(false)
+const shown = computed(() => (showAll.value ? unused.value : unused.value.slice(0, props.limit)))
 
 // Adds them in one go: the model only catches up after a tick, so adding one by one loses some.
 function add(...names) {
@@ -46,6 +53,7 @@ function onKeydown(e) {
       type="button"
       class="chip"
       aria-pressed="true"
+      :data-tag-color="colors[tag]"
       :aria-label="`Remove ${tag}`"
       @click="remove(tag)"
     >
@@ -66,8 +74,23 @@ function onKeydown(e) {
     That’s the most tags a moment can have ({{ max }}). Remove one to add another.
   </p>
   <div v-else-if="unused.length" class="chips suggestions">
-    <button v-for="tag in unused" :key="tag" type="button" class="chip ghost" @click="add(tag)">
+    <button
+      v-for="tag in shown"
+      :key="tag"
+      type="button"
+      class="chip ghost"
+      :data-tag-color="colors[tag]"
+      @click="add(tag)"
+    >
       + {{ tag }}
+    </button>
+    <button
+      v-if="shown.length < unused.length"
+      type="button"
+      class="chip ghost"
+      @click="showAll = true"
+    >
+      More…
     </button>
   </div>
 </template>

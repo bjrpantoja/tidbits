@@ -84,7 +84,6 @@ const details = computed(() =>
     CHANNELS.find((c) => c.value === form.channel)?.label,
     TIMES_OF_DAY.find((t) => t.value === form.timeOfDay)?.label,
     form.place,
-    ...form.tags.map((tag) => `#${tag}`),
   ]
     .filter(Boolean)
     .join(' · '),
@@ -96,6 +95,8 @@ function newLine(from) {
 
 // open() for a new moment (date and time of day auto-filled); open(moment) to edit one.
 async function open(moment = null) {
+  // Already showing a draft that came back: don't replace it.
+  if (dialog.value.open) return
   editingId.value = moment?.id ?? null
   newPhotoParts = new Map()
   originalPhotos = moment?.photos ?? []
@@ -370,7 +371,12 @@ defineExpose({ open })
           @click="showDetails = !showDetails"
         >
           <span class="field-label">Details</span>
-          <span class="details-summary">{{ details }}</span>
+          <span class="details-summary">
+            {{ details }}
+            <template v-for="tag in form.tags" :key="tag">
+              {{ ' ' }}<span class="tag" :data-tag-color="log.tagColors[tag]">#{{ tag }}</span>
+            </template>
+          </span>
           <svg
             class="chevron"
             :class="{ open: showDetails }"
@@ -391,11 +397,22 @@ defineExpose({ open })
           </fieldset>
           <fieldset>
             <legend>Where</legend>
-            <ChipPicker v-model="form.place" :options="log.places" allow-custom />
+            <ChipPicker
+              v-model="form.place"
+              :options="log.suggestedPlaces"
+              :limit="6"
+              allow-custom
+            />
           </fieldset>
           <fieldset>
             <legend>Tags</legend>
-            <TagInput v-model="form.tags" :suggestions="log.tags" :max="MAX_TAGS" />
+            <TagInput
+              v-model="form.tags"
+              :suggestions="log.suggestedTags"
+              :colors="log.tagColors"
+              :limit="8"
+              :max="MAX_TAGS"
+            />
           </fieldset>
         </div>
       </div>

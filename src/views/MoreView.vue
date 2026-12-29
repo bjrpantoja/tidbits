@@ -3,6 +3,7 @@ import { ref } from 'vue'
 import LockScreen from '@/components/LockScreen.vue'
 import { toISODate } from '@/lib/dates'
 import { downloadJSON } from '@/lib/download'
+import { THEMES, theme } from '@/lib/theme'
 import { installPrompt, installed, promptInstall } from '@/lib/install'
 import { useAuthStore } from '@/stores/auth'
 import { LOCK_AFTER_OPTIONS, useLockStore } from '@/stores/lock'
@@ -88,8 +89,15 @@ async function signOut() {
     </section>
 
     <section class="card">
+      <h2>Theme</h2>
+      <select v-model="theme" aria-label="Theme">
+        <option v-for="opt in THEMES" :key="opt.value" :value="opt.value">{{ opt.label }}</option>
+      </select>
+    </section>
+
+    <section class="card">
       <h2>Tags</h2>
-      <p class="muted">Rename, merge or delete the tags on your moments.</p>
+      <p class="muted">Rename, merge, color or delete the tags on your moments.</p>
       <RouterLink :to="{ name: 'tags' }" class="btn">Manage tags</RouterLink>
     </section>
 

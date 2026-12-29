@@ -1,5 +1,6 @@
 <script setup>
 import { nextTick, ref, watch } from 'vue'
+import { TAG_COLORS } from '@/lib/tagColors'
 import { useDrafts } from '@/stores/drafts'
 import { useLogStore } from '@/stores/log'
 
@@ -15,6 +16,13 @@ watch([editing, newName], () => {
   if (editing.value) drafts.write('tag', { editing: editing.value, newName: newName.value })
   else drafts.clear('tag')
 })
+
+const coloring = ref('')
+
+function pickColor(tag, color) {
+  log.setTagColor(tag.name, color)
+  coloring.value = ''
+}
 
 const plural = (n) => `${n} ${n === 1 ? 'moment' : 'moments'}`
 
@@ -80,14 +88,26 @@ function remove(tag) {
             <button type="button" class="btn link small" @click="editing = ''">Cancel</button>
           </form>
           <template v-else>
-            <div class="tag">
+            <button
+              type="button"
+              class="swatch"
+              :class="{ none: !log.tagColors[tag.name] }"
+              :data-tag-color="log.tagColors[tag.name]"
+              :aria-label="`Color of ${tag.name}`"
+              :aria-expanded="coloring === tag.name"
+              @click="coloring = coloring === tag.name ? '' : tag.name"
+            ></button>
+            <div class="info">
               <RouterLink
                 v-if="tag.count"
                 :to="{ name: 'timeline', query: { tag: tag.name } }"
-                class="name"
+                class="name tag"
+                :data-tag-color="log.tagColors[tag.name]"
                 >#{{ tag.name }}</RouterLink
               >
-              <span v-else class="name">#{{ tag.name }}</span>
+              <span v-else class="name tag" :data-tag-color="log.tagColors[tag.name]"
+                >#{{ tag.name }}</span
+              >
               <span class="muted count">{{ tag.count ? plural(tag.count) : 'Not used' }}</span>
             </div>
             <button
@@ -106,6 +126,21 @@ function remove(tag) {
             >
               Delete
             </button>
+            <div v-if="coloring === tag.name" class="palette" role="group" aria-label="Color">
+              <button
+                v-for="color in TAG_COLORS"
+                :key="color.value"
+                type="button"
+                class="swatch"
+                :data-tag-color="color.value"
+                :aria-label="color.label"
+                :aria-pressed="log.tagColors[tag.name] === color.value"
+                @click="pickColor(tag, color.value)"
+              ></button>
+              <button type="button" class="btn link small" @click="pickColor(tag, '')">
+                No color
+              </button>
+            </div>
           </template>
         </li>
       </ul>
@@ -136,6 +171,7 @@ form {
   gap: 16px;
 }
 li {
+  flex-wrap: wrap;
   padding: 10px 0;
 }
 li + li {
@@ -148,17 +184,39 @@ form input {
   flex: 1;
   min-width: 0;
 }
-.tag {
+.info {
   display: flex;
   flex: 1;
   min-width: 0;
   flex-direction: column;
+  align-items: flex-start;
 }
 .name {
-  color: var(--accent-text);
-  font-weight: 500;
   overflow-wrap: anywhere;
-  text-decoration: none;
+}
+.swatch {
+  flex-shrink: 0;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 2px solid var(--tag-text);
+  border-radius: 50%;
+  background: var(--tag-bg);
+  cursor: pointer;
+}
+.swatch.none {
+  border: 2px dashed var(--border);
+  background: none;
+}
+.swatch[aria-pressed='true'] {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+}
+.palette {
+  display: flex;
+  flex-basis: 100%;
+  align-items: center;
+  gap: 16px;
 }
 .count {
   font-size: 0.8rem;

@@ -125,3 +125,19 @@ test('leaves out what the database would reject', () => {
 test.each(['not json', '{}', '[]', 'null', file({ version: 2 })])('refuses other files', (text) => {
   expect(() => readBackup(text)).toThrow()
 })
+
+test('keeps favorites and tag colors, and older backups without them still work', () => {
+  const backup = readBackup(
+    file({
+      moments: [
+        moment({ favorite: true }),
+        moment({ id: 'm2', favorite: 'yes' }),
+        moment({ id: 'm3' }),
+      ],
+      tagColors: { treat: 'rose', walk: 'url(x)' },
+    }),
+  )
+  expect(backup.moments.map((m) => m.favorite)).toEqual([true, false, undefined])
+  expect(backup.tagColors).toEqual({ treat: 'rose' })
+  expect(readBackup(file()).tagColors).toEqual({})
+})

@@ -41,3 +41,14 @@ test('combines with the other filters', () => {
   expect(ids({ q: 'coffee', date: '2026-10-18' })).toEqual([])
   expect(ids({ date: '2026-10-19' })).toEqual([['a', 'b']])
 })
+
+test('favorites and whole days', () => {
+  const list = [
+    { date: '2026-10-19', reflection: 'calm', moments: [{ id: 'a', favorite: true }, { id: 'b' }] },
+    { date: '2026-10-18', reflection: 'quiet', moments: [] },
+  ]
+  const found = (f) => filterDays(list, f).map((d) => [d.date, d.moments.map((m) => m.id)])
+  expect(found({ favorite: '1' })).toEqual([['2026-10-19', ['a']]])
+  expect(found({ date: '2026-10-18' })).toEqual([['2026-10-18', []]])
+  expect(found({ date: '2026-10-18', favorite: '1' })).toEqual([])
+})

@@ -1,5 +1,6 @@
 // Reading and writing the JSON backup. No Firebase imports, so all of it can be tested on its own.
 import { MAX_LINES, MAX_PHOTOS, MAX_TAGS } from './limits'
+import { isTagColor } from './tagColors'
 
 export const BACKUP_VERSION = 1
 
@@ -70,6 +71,7 @@ function readMoment(raw, exportedAt) {
     // Not yet synced when exported: the export itself is the best date there is.
     updatedAt: asDate(updatedAt) ?? exportedAt,
   }
+  if ('favorite' in raw) moment.favorite = raw.favorite === true
   if (asDate(loggedAt)) moment.loggedAt = asDate(loggedAt)
   if (asDate(createdAt)) moment.createdAt = asDate(createdAt)
 
@@ -131,6 +133,10 @@ export function readBackup(text) {
         updatedAt: asDate(e.updatedAt) ?? exportedAt,
       })),
     tags: asList(data.tags).filter((tag) => tag && typeof tag === 'string'),
+    // Backups made before tags had colors don't have this.
+    tagColors: Object.fromEntries(
+      Object.entries(data.tagColors ?? {}).filter(([, color]) => isTagColor(color)),
+    ),
     attachments,
     unreadable: data.moments.length - moments.length + (rawAttachments.length - attachments.length),
     photos: photos.length,

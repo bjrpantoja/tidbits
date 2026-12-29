@@ -24,7 +24,12 @@ export function clearDraft(uid, name) {
   localStorage.removeItem(prefix(uid) + name)
 }
 
+export function draftNames(uid) {
+  return Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i))
+    .filter((key) => key?.startsWith(prefix(uid)))
+    .map((key) => key.slice(prefix(uid).length))
+}
+
 export function clearAllDrafts(uid) {
-  const keys = Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i))
-  keys.filter((key) => key?.startsWith(prefix(uid))).forEach((key) => localStorage.removeItem(key))
+  draftNames(uid).forEach((name) => clearDraft(uid, name))
 }
