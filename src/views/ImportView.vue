@@ -1,16 +1,27 @@
 <script setup>
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { formatDay } from '@/lib/dates'
 import { parseGmailLog } from '@/lib/gmailImport'
+import { useDrafts } from '@/stores/drafts'
 import { useLogStore } from '@/stores/log'
 
 const PREVIEW_DAYS = 10
 
 const log = useLogStore()
-const text = ref('')
-const newestYear = ref(new Date().getFullYear())
+const drafts = useDrafts()
+const draft = drafts.read('import')
+const text = ref(draft?.text ?? '')
+const newestYear = ref(draft?.newestYear ?? new Date().getFullYear())
 const showAll = ref(false)
 const result = ref(null)
+
+watch([text, newestYear], () => {
+  if (text.value.trim()) {
+    drafts.write('import', { text: text.value, newestYear: newestYear.value })
+  } else {
+    drafts.clear('import')
+  }
+})
 
 const parsed = computed(() =>
   text.value.trim()
@@ -49,6 +60,7 @@ function runImport() {
   const { moments, days } = totals.value
   if (!confirm(`Import ${moments} moments across ${days} days?`)) return
   result.value = log.importDays(structuredClone(parsed.value.days))
+  drafts.clear('import')
 }
 </script>
 

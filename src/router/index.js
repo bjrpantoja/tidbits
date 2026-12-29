@@ -31,6 +31,18 @@ const router = createRouter({
       component: () => import('@/views/ImportView.vue'),
       meta: { requiresAuth: true },
     },
+    {
+      path: '/restore',
+      name: 'restore',
+      component: () => import('@/views/RestoreView.vue'),
+      meta: { requiresAuth: true },
+    },
+    {
+      path: '/tags',
+      name: 'tags',
+      component: () => import('@/views/TagsView.vue'),
+      meta: { requiresAuth: true },
+    },
     { path: '/sign-in', name: 'sign-in', component: () => import('@/views/SignInView.vue') },
     { path: '/setup', name: 'setup', component: () => import('@/views/SetupView.vue') },
     { path: '/:pathMatch(.*)*', redirect: '/' },

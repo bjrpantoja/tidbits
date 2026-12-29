@@ -3,16 +3,20 @@ import { computed, ref } from 'vue'
 
 const props = defineProps({
   suggestions: { type: Array, default: () => [] },
+  max: { type: Number, default: Infinity },
 })
 const model = defineModel({ type: Array, default: () => [] })
 
 const text = ref('')
+const full = computed(() => model.value.length >= props.max)
 
 const unused = computed(() => props.suggestions.filter((t) => !model.value.includes(t)))
 
-function add(name) {
-  const tag = name.trim().toLowerCase()
-  if (tag && !model.value.includes(tag)) model.value = [...model.value, tag]
+// Adds them in one go: the model only catches up after a tick, so adding one by one loses some.
+function add(...names) {
+  const tags = names.map((name) => name.trim().toLowerCase()).filter(Boolean)
+  const all = [...new Set([...model.value, ...tags])]
+  if (!full.value && all.length > model.value.length) model.value = all.slice(0, props.max)
 }
 
 function remove(tag) {
@@ -20,7 +24,7 @@ function remove(tag) {
 }
 
 function commitText() {
-  text.value.split(',').forEach(add)
+  add(...text.value.split(','))
   text.value = ''
 }
 
@@ -48,6 +52,7 @@ function onKeydown(e) {
       {{ tag }} ×
     </button>
     <input
+      v-if="!full"
       v-model="text"
       class="chip-input"
       placeholder="Add tag"
@@ -57,7 +62,10 @@ function onKeydown(e) {
       @blur="commitText"
     />
   </div>
-  <div v-if="unused.length" class="chips suggestions">
+  <p v-if="full" class="limit" role="status">
+    That’s the most tags a moment can have ({{ max }}). Remove one to add another.
+  </p>
+  <div v-else-if="unused.length" class="chips suggestions">
     <button v-for="tag in unused" :key="tag" type="button" class="chip ghost" @click="add(tag)">
       + {{ tag }}
     </button>
@@ -65,7 +73,12 @@ function onKeydown(e) {
 </template>
 
 <style scoped>
-.suggestions {
-  margin-top: 8px;
+.suggestions,
+.limit {
+  margin: 8px 0 0;
+}
+.limit {
+  color: var(--muted);
+  font-size: 0.85rem;
 }
 </style>

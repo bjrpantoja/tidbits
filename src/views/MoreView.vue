@@ -77,9 +77,20 @@ async function signOut() {
     </section>
 
     <section class="card">
-      <h2>Import</h2>
-      <p class="muted">Bring over a journal you kept as a Gmail draft.</p>
-      <RouterLink :to="{ name: 'import' }" class="btn">Import from Gmail draft</RouterLink>
+      <h2>Bring in</h2>
+      <p class="muted">
+        Restore a Tidbits backup, or bring over a journal you kept as a Gmail draft.
+      </p>
+      <div class="row">
+        <RouterLink :to="{ name: 'restore' }" class="btn">Restore a backup</RouterLink>
+        <RouterLink :to="{ name: 'import' }" class="btn">Import from Gmail draft</RouterLink>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>Tags</h2>
+      <p class="muted">Rename, merge or delete the tags on your moments.</p>
+      <RouterLink :to="{ name: 'tags' }" class="btn">Manage tags</RouterLink>
     </section>
 
     <section class="card">

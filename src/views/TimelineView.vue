@@ -1,10 +1,11 @@
 <script setup>
-import { computed, ref } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import DayCard from '@/components/DayCard.vue'
 import MomentSheet from '@/components/MomentSheet.vue'
 import PhotoViewer from '@/components/PhotoViewer.vue'
 import { formatDay } from '@/lib/dates'
+import { filterDays } from '@/lib/search'
 import { useLogStore } from '@/stores/log'
 
 const CHANNEL_LABELS = { 'in-person': 'In person', chat: 'Chat' }
@@ -16,8 +17,28 @@ const sheet = ref(null)
 const viewer = ref(null)
 const showFilters = ref(false)
 
+// Searching happens as you type; the URL follows a moment later, because browsers limit how often
+// a page may change it.
+const search = ref(route.query.q ?? '')
+let searchTimer = null
+watch(search, (value) => {
+  clearTimeout(searchTimer)
+  searchTimer = setTimeout(() => {
+    searchTimer = null
+    if (value.trim() !== (route.query.q ?? '')) setFilter('q', value.trim())
+  }, 400)
+})
+watch(
+  () => route.query.q ?? '',
+  (q) => {
+    if (!searchTimer && q !== search.value.trim()) search.value = q
+  },
+)
+onBeforeUnmount(() => clearTimeout(searchTimer))
+
 // Filters live in the URL (?tag=coffee&channel=chat) so other pages can link to them.
 const filters = computed(() => ({
+  q: search.value.trim(),
   tag: route.query.tag ?? '',
   channel: route.query.channel ?? '',
   place: route.query.place ?? '',
@@ -31,37 +52,28 @@ function setFilter(key, value) {
 }
 
 function clearFilters() {
+  search.value = ''
   router.replace({ query: {} })
 }
 
-function matches(moment) {
-  const f = filters.value
-  return (
-    (!f.tag || moment.tags?.includes(f.tag)) &&
-    (!f.channel || moment.channel === f.channel) &&
-    (!f.place || moment.place === f.place) &&
-    (!f.date || moment.date === f.date)
-  )
-}
+const days = computed(() => (filtered.value ? filterDays(log.days, filters.value) : log.days))
 
-const days = computed(() => {
-  if (!filtered.value) return log.days
-  return log.days
-    .map((day) => ({ ...day, moments: day.moments.filter(matches) }))
-    .filter((day) => day.moments.length)
+const matchSummary = computed(() => {
+  const moments = days.value.reduce((n, day) => n + day.moments.length, 0)
+  const reflections = days.value.filter((day) => day.reflectionMatches).length
+  const parts = []
+  if (moments || !reflections) parts.push(`${moments} ${moments === 1 ? 'moment' : 'moments'}`)
+  if (reflections) {
+    parts.push(`${reflections} ${reflections === 1 ? 'reflection' : 'reflections'}`)
+  }
+  return parts.join(' · ')
 })
 
-const matchCount = computed(() => days.value.reduce((n, day) => n + day.moments.length, 0))
-
-const tagCounts = computed(() => {
-  const counts = new Map()
-  for (const m of log.moments) for (const t of m.tags ?? []) counts.set(t, (counts.get(t) ?? 0) + 1)
-  return [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
-})
+const usedTags = computed(() => log.tagCounts.filter((tag) => tag.count))
 
 const activeChips = computed(() =>
   Object.entries(filters.value)
-    .filter(([, value]) => value)
+    .filter(([key, value]) => value && key !== 'q')
     .map(([key, value]) => ({
       key,
       label:
@@ -92,6 +104,16 @@ const activeChips = computed(() =>
       </button>
     </div>
 
+    <input
+      v-model="search"
+      type="search"
+      class="search"
+      aria-label="Search moments"
+      placeholder="Search your moments"
+      enterkeyhint="search"
+      @keydown.enter="$event.target.blur()"
+    />
+
     <div v-if="activeChips.length" class="chips active-filters">
       <button
         v-for="chip in activeChips"
@@ -111,8 +133,8 @@ const activeChips = computed(() =>
         <span class="field-label">Tag</span>
         <select :value="filters.tag" @change="setFilter('tag', $event.target.value)">
           <option value="">Any</option>
-          <option v-for="[tag, count] in tagCounts" :key="tag" :value="tag">
-            {{ tag }} ({{ count }})
+          <option v-for="tag in usedTags" :key="tag.name" :value="tag.name">
+            {{ tag.name }} ({{ tag.count }})
           </option>
         </select>
       </label>
@@ -135,14 +157,14 @@ const activeChips = computed(() =>
     </div>
 
     <p v-if="filtered" class="muted summary">
-      {{ matchCount }} {{ matchCount === 1 ? 'moment' : 'moments' }}
+      {{ matchSummary }}
       <button type="button" class="btn link small" @click="clearFilters">Clear filters</button>
     </p>
 
     <p v-if="log.loading" class="muted empty">Loading…</p>
     <div v-else-if="!days.length" class="empty">
       <template v-if="filtered">
-        <p>Nothing matches these filters.</p>
+        <p>Nothing matches.</p>
       </template>
       <template v-else>
         <p>No moments yet.</p>
@@ -178,6 +200,9 @@ const activeChips = computed(() =>
 .page-header .btn.active {
   border-color: var(--accent);
   color: var(--accent-text);
+}
+.search {
+  margin-bottom: 16px;
 }
 .active-filters {
   margin-bottom: 12px;

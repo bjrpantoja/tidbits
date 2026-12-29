@@ -87,6 +87,13 @@ watch(
 
     <RouterView />
 
+    <div class="toast-area" role="status">
+      <p v-if="log?.deleted" class="toast">
+        Moment deleted
+        <button type="button" class="btn link small" @click="log.undoDelete()">Undo</button>
+      </p>
+    </div>
+
     <nav v-if="signedIn" class="tabs" aria-label="Main">
       <RouterLink v-for="tab in TABS" :key="tab.name" :to="{ name: tab.name }" class="tab">
         <span class="tab-icon">
@@ -178,6 +185,29 @@ watch(
 .banner.info {
   background: var(--chip);
   color: var(--text);
+}
+/* Beside the + button, which stays usable. */
+.toast-area {
+  position: fixed;
+  left: max(20px, calc(50% - 300px));
+  right: calc(max(20px, calc(50% - 300px)) + 70px);
+  bottom: calc(var(--nav-height) + 22px + env(safe-area-inset-bottom));
+  z-index: 10;
+  pointer-events: none;
+}
+.toast {
+  display: inline-flex;
+  align-items: center;
+  gap: 16px;
+  min-height: 50px;
+  margin: 0;
+  padding: 6px 18px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  font-size: 0.9rem;
+  pointer-events: auto;
 }
 .tabs {
   position: fixed;
