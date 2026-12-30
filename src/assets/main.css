@@ -272,6 +272,25 @@ code {
   width: 100%;
 }
 
+/* Round arrow buttons for moving between months. */
+.nav-btn {
+  display: grid;
+  place-items: center;
+  width: var(--control-h);
+  height: var(--control-h);
+  padding: 0;
+  border-radius: 50%;
+}
+.nav-btn svg {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
 /* Chips */
 .chips {
   display: flex;

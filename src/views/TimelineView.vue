@@ -1,11 +1,12 @@
 <script setup>
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import DayCard from '@/components/DayCard.vue'
 import LookBack from '@/components/LookBack.vue'
 import MomentSheet from '@/components/MomentSheet.vue'
 import PhotoViewer from '@/components/PhotoViewer.vue'
 import { formatDay, toISODate } from '@/lib/dates'
+import { formatMonth, listMonths, pickMonth } from '@/lib/months'
 import { filterDays } from '@/lib/search'
 import { useDrafts } from '@/stores/drafts'
 import { useLogStore } from '@/stores/log'
@@ -56,7 +57,7 @@ function setFilter(key, value) {
 
 function clearFilters() {
   search.value = ''
-  router.replace({ query: {} })
+  router.replace({ query: { month: route.query.month } })
 }
 
 const emptyDay = (date) => ({ date, reflection: '', moments: [] })
@@ -67,12 +68,37 @@ const draftDates = useDrafts()
   .filter((name) => name.startsWith('reflection:'))
   .map((name) => name.slice('reflection:'.length))
 
+const allDays = computed(() => {
+  const missing = draftDates.filter((date) => !log.days.some((day) => day.date === date))
+  if (!missing.length) return log.days
+  return [...log.days, ...missing.map(emptyDay)].sort((a, b) => b.date.localeCompare(a.date))
+})
+
+// Browsing goes one month at a time (?month=2026-10); searching and filtering cover every month.
+const months = computed(() => listMonths(allDays.value))
+const month = computed(() => pickMonth(months.value, route.query.month))
+const monthIndex = computed(() => months.value.indexOf(month.value))
+const newerMonth = computed(() => months.value[monthIndex.value - 1])
+const olderMonth = computed(() => months.value[monthIndex.value + 1])
+
+function showMonth(value) {
+  return router.replace({ query: { ...route.query, month: value } })
+}
+
+// From the foot of the list, so the next month starts at its top.
+async function continueToOlder() {
+  await showMonth(olderMonth.value)
+  await nextTick()
+  window.scrollTo(0, 0)
+}
+
+// A moment saved to another month would otherwise seem to vanish.
+function showSaved(date) {
+  if (!filtered.value && date.slice(0, 7) !== month.value) showMonth(date.slice(0, 7))
+}
+
 const days = computed(() => {
-  if (!filtered.value) {
-    const missing = draftDates.filter((date) => !log.days.some((day) => day.date === date))
-    if (!missing.length) return log.days
-    return [...log.days, ...missing.map(emptyDay)].sort((a, b) => b.date.localeCompare(a.date))
-  }
+  if (!filtered.value) return allDays.value.filter((day) => day.date.startsWith(month.value))
   const found = filterDays(log.days, filters.value)
   // Asking for one empty day shows it anyway, ready for a reflection.
   const { date, ...others } = filters.value
@@ -146,7 +172,7 @@ const activeChips = computed(() =>
       type="search"
       class="search"
       aria-label="Search moments"
-      placeholder="Search your moments"
+      placeholder="Search all your moments"
       enterkeyhint="search"
       @keydown.enter="$event.target.blur()"
     />
@@ -208,9 +234,34 @@ const activeChips = computed(() =>
     </p>
 
     <template v-if="!filtered && !log.loading">
-      <LookBack />
+      <div v-if="month" class="month-bar">
+        <button
+          type="button"
+          class="btn nav-btn"
+          aria-label="Earlier month"
+          :disabled="!olderMonth"
+          @click="showMonth(olderMonth)"
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 6-6 6 6 6" /></svg>
+        </button>
+        <select :value="month" aria-label="Month" @change="showMonth($event.target.value)">
+          <option v-for="value in months" :key="value" :value="value">
+            {{ formatMonth(value) }}
+          </option>
+        </select>
+        <button
+          type="button"
+          class="btn nav-btn"
+          aria-label="Later month"
+          :disabled="!newerMonth"
+          @click="showMonth(newerMonth)"
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6" /></svg>
+        </button>
+      </div>
+      <LookBack v-if="!newerMonth" />
       <RouterLink
-        v-if="todayIsEmpty"
+        v-if="todayIsEmpty && !newerMonth"
         :to="{ query: { date: toISODate() } }"
         class="btn link small reflect-today"
         >+ Reflect on today</RouterLink
@@ -235,11 +286,19 @@ const activeChips = computed(() =>
       @edit="sheet.open($event)"
       @view-photo="viewer.open($event.photos, $event.index)"
     />
+    <button
+      v-if="!filtered && !log.loading && olderMonth"
+      type="button"
+      class="btn block older"
+      @click="continueToOlder"
+    >
+      Continue to {{ formatMonth(olderMonth) }}
+    </button>
 
     <button type="button" class="fab" aria-label="Add moment" @click="sheet.open()">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
     </button>
-    <MomentSheet ref="sheet" />
+    <MomentSheet ref="sheet" @saved="showSaved" />
     <PhotoViewer ref="viewer" />
   </main>
 </template>
@@ -283,6 +342,24 @@ const activeChips = computed(() =>
 }
 .reflect-today {
   margin-bottom: 12px;
+}
+.month-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 16px;
+}
+.month-bar select {
+  flex: 1;
+  min-width: 0;
+  padding-left: 36px;
+  font-weight: 600;
+  text-align: center;
+  text-align-last: center;
+}
+/* Clear of the + button. */
+.older {
+  margin-bottom: 72px;
 }
 .summary {
   display: flex;
