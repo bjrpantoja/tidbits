@@ -17,6 +17,8 @@ import { useAuthStore } from '@/stores/auth'
 import { useDrafts } from '@/stores/drafts'
 import { useLogStore } from '@/stores/log'
 
+const emit = defineEmits(['saved'])
+
 const CHANNELS = [
   { value: 'in-person', label: 'In person' },
   { value: 'chat', label: 'Chat' },
@@ -263,6 +265,7 @@ function save() {
     newPhotoParts,
     removedPhotos: originalPhotos.filter((p) => !kept.has(p.id)),
   })
+  emit('saved', fields.date)
   close()
 }
 

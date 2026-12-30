@@ -171,23 +171,6 @@ function openDay(cell) {
   flex: 1;
   text-align: center;
 }
-.nav-btn {
-  display: grid;
-  place-items: center;
-  width: var(--control-h);
-  height: var(--control-h);
-  padding: 0;
-  border-radius: 50%;
-}
-.nav-btn svg {
-  width: 20px;
-  height: 20px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 2;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
 .stats {
   margin: -8px 0 16px;
   text-align: center;

@@ -8,7 +8,7 @@ Tidbits is a private journal for small moments: something someone said, a coffee
 
 - **Quick capture:** log a moment as a note or as a back-and-forth conversation, with a quote, place, time of day and tags.
 - **Photos and screenshots:** images are shrunk on your device before upload, which also strips their location data. Long screenshots stay readable.
-- **Timeline:** moments grouped by day, with text search, favorites, and filters by tag, place and channel. A look-back card brings up an older moment.
+- **Timeline:** moments grouped by day, one month at a time. Text search, favorites, and filters by tag, place and channel cover every month. A look-back card brings up an older moment.
 - **Reflections:** a short note for any day, even one with no moments.
 - **Quotes and calendar:** every saved line in one place, and a monthly heatmap of your days with a short recap.
 - **Offline first:** read and write without a connection; changes sync when you're back online.
